@@ -1,0 +1,224 @@
+# =============================================================================
+# OpenShift Cluster DESTROY Pipeline
+# Subscription : apigwnp-sandbox
+# Safely tears down the IPI cluster and cleans up all Azure resources
+# =============================================================================
+
+trigger: none   # Manual only
+
+parameters:
+  - name: clusterName
+    displayName: "Cluster Name to Destroy"
+    type: string
+    default: "ocp-sandbox"
+
+  - name: confirmDestroy
+    displayName: "Type DESTROY to confirm"
+    type: string
+    default: ""
+
+variables:
+  - group: ocp-sandbox-secrets
+  - name: CLUSTER_NAME
+    value: "${{ parameters.clusterName }}"
+  - name: OCP_RESOURCE_GROUP
+    value: "$(CLUSTER_NAME)-rg"
+  - name: INSTALLER_DIR
+    value: "$(Agent.TempDirectory)/ocp-destroy"
+  - name: OCP_VERSION
+    value: "4.14.20"
+  - name: AZURE_REGION
+    value: "eastus"
+
+pool:
+  vmImage: "ubuntu-22.04"
+
+stages:
+
+# ─────────────────────────────────────────────────────────────────────────────
+# STAGE 1 – Safety gate
+# ─────────────────────────────────────────────────────────────────────────────
+  - stage: SafetyGate
+    displayName: "Safety Gate"
+    jobs:
+      - job: ConfirmDestroy
+        displayName: "Confirm Destruction"
+        steps:
+          - script: |
+              if [ "${{ parameters.confirmDestroy }}" != "DESTROY" ]; then
+                echo "##vso[task.logissue type=error]You must type DESTROY in the confirmDestroy parameter to proceed."
+                exit 1
+              fi
+              echo "==> Destruction confirmed for cluster: $(CLUSTER_NAME)"
+            displayName: "Validate confirmation input"
+
+          - task: AzureCLI@2
+            displayName: "Verify cluster resource group exists"
+            inputs:
+              azureSubscription: "$(AZURE_SERVICE_CONNECTION)"
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                az account set --subscription "$(AZURE_SUBSCRIPTION_ID)"
+                if ! az group show --name "$(OCP_RESOURCE_GROUP)" &>/dev/null; then
+                  echo "##vso[task.logissue type=warning]Resource group $(OCP_RESOURCE_GROUP) not found — cluster may already be destroyed."
+                  echo "##vso[task.setvariable variable=CLUSTER_EXISTS]false"
+                else
+                  echo "##vso[task.setvariable variable=CLUSTER_EXISTS]true"
+                  echo "==> Found resource group $(OCP_RESOURCE_GROUP) ✓"
+                fi
+
+# ─────────────────────────────────────────────────────────────────────────────
+# STAGE 2 – Run openshift-install destroy
+# ─────────────────────────────────────────────────────────────────────────────
+  - stage: DestroyCluster
+    displayName: "Destroy Cluster"
+    dependsOn: SafetyGate
+    jobs:
+      - job: RunDestroy
+        displayName: "OCP IPI Destroy"
+        timeoutInMinutes: 60
+        steps:
+
+          - task: AzureCLI@2
+            displayName: "Download openshift-install"
+            inputs:
+              azureSubscription: "$(AZURE_SERVICE_CONNECTION)"
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                mkdir -p "$(INSTALLER_DIR)/cluster"
+
+                curl -sSfL \
+                  "https://mirror.openshift.com/pub/openshift-v4/clients/ocp/$(OCP_VERSION)/openshift-install-linux.tar.gz" \
+                  -o /tmp/openshift-install.tar.gz
+
+                tar -xzf /tmp/openshift-install.tar.gz -C /usr/local/bin openshift-install
+                chmod +x /usr/local/bin/openshift-install
+
+          - task: AzureCLI@2
+            displayName: "Restore metadata.json from Key Vault"
+            inputs:
+              azureSubscription: "$(AZURE_SERVICE_CONNECTION)"
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                az account set --subscription "$(AZURE_SUBSCRIPTION_ID)"
+
+                echo "==> Fetching cluster metadata from Key Vault"
+                az keyvault secret download \
+                  --vault-name "$(KEY_VAULT_NAME)" \
+                  --name "$(CLUSTER_NAME)-metadata" \
+                  --file "$(INSTALLER_DIR)/cluster/metadata.json"
+
+                echo "==> metadata.json restored ✓"
+                cat "$(INSTALLER_DIR)/cluster/metadata.json"
+
+          - task: AzureCLI@2
+            displayName: "Run openshift-install destroy cluster"
+            inputs:
+              azureSubscription: "$(AZURE_SERVICE_CONNECTION)"
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                az account set --subscription "$(AZURE_SUBSCRIPTION_ID)"
+
+                export AZURE_AUTH_LOCATION="$(INSTALLER_DIR)/osServicePrincipal.json"
+                cat > "$AZURE_AUTH_LOCATION" <<EOF
+                {
+                  "subscriptionId": "$(AZURE_SUBSCRIPTION_ID)",
+                  "clientId": "$(OCP_SP_APP_ID)",
+                  "clientSecret": "$(OCP_SP_SECRET)",
+                  "tenantId": "$(AZURE_TENANT_ID)"
+                }
+                EOF
+                chmod 600 "$AZURE_AUTH_LOCATION"
+
+                echo "==> Starting openshift-install destroy cluster"
+                openshift-install destroy cluster \
+                  --dir "$(INSTALLER_DIR)/cluster" \
+                  --log-level=info
+
+                echo "==> Cluster destroy complete ✓"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# STAGE 3 – Clean up residuals
+# ─────────────────────────────────────────────────────────────────────────────
+  - stage: Cleanup
+    displayName: "Clean Up Residuals"
+    dependsOn: DestroyCluster
+    condition: always()
+    jobs:
+      - job: CleanupResiduals
+        displayName: "Remove residual resources"
+        steps:
+          - task: AzureCLI@2
+            displayName: "Force-delete resource groups if still present"
+            inputs:
+              azureSubscription: "$(AZURE_SERVICE_CONNECTION)"
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                az account set --subscription "$(AZURE_SUBSCRIPTION_ID)"
+
+                for RG in "$(OCP_RESOURCE_GROUP)" "$(CLUSTER_NAME)-installer-rg"; do
+                  if az group show --name "$RG" &>/dev/null; then
+                    echo "==> Deleting residual resource group: $RG"
+                    az group delete --name "$RG" --yes --no-wait
+                  fi
+                done
+
+                echo "==> Cleanup initiated (async) ✓"
+
+          - task: AzureCLI@2
+            displayName: "Remove secrets from Key Vault"
+            inputs:
+              azureSubscription: "$(AZURE_SERVICE_CONNECTION)"
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                az account set --subscription "$(AZURE_SUBSCRIPTION_ID)"
+
+                for SECRET in "$(CLUSTER_NAME)-kubeconfig" "$(CLUSTER_NAME)-metadata"; do
+                  if az keyvault secret show \
+                    --vault-name "$(KEY_VAULT_NAME)" \
+                    --name "$SECRET" &>/dev/null; then
+                    echo "==> Deleting KV secret: $SECRET"
+                    az keyvault secret delete \
+                      --vault-name "$(KEY_VAULT_NAME)" \
+                      --name "$SECRET"
+                  fi
+                done
+
+                echo "==> Key Vault cleanup complete ✓"
+
+          - task: AzureCLI@2
+            displayName: "Revert subnet network policies"
+            inputs:
+              azureSubscription: "$(AZURE_SERVICE_CONNECTION)"
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                az account set --subscription "$(AZURE_SUBSCRIPTION_ID)"
+
+                echo "==> Re-enabling private link policies on master subnet"
+                az network vnet subnet update \
+                  --resource-group "$(NETWORK_RG)" \
+                  --vnet-name "$(EXISTING_VNET_NAME)" \
+                  --name "$(EXISTING_MASTER_SUBNET)" \
+                  --disable-private-link-service-network-policies false || true
+
+                echo "==> Re-enabling private link policies on worker subnet"
+                az network vnet subnet update \
+                  --resource-group "$(NETWORK_RG)" \
+                  --vnet-name "$(EXISTING_VNET_NAME)" \
+                  --name "$(EXISTING_WORKER_SUBNET)" \
+                  --disable-private-link-service-network-policies false || true
+
+                echo "==> Subnet cleanup complete ✓"

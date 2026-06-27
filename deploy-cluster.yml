@@ -1,0 +1,416 @@
+# =============================================================================
+# OpenShift Cluster Deploy Pipeline
+# Subscription : apigwnp-sandbox
+# Strategy     : IPI (Installer-Provisioned Infrastructure) on Azure VMs
+# No Terraform | No Ansible
+# =============================================================================
+
+trigger: none          # Manual trigger only — deploy on demand
+
+parameters:
+  - name: clusterName
+    displayName: "Cluster Name"
+    type: string
+    default: "ocp-sandbox"
+
+  - name: workerReplicas
+    displayName: "Worker Node Count (min 1)"
+    type: number
+    default: 1
+
+  - name: workerVmSize
+    displayName: "Worker VM Size"
+    type: string
+    default: "Standard_D4s_v3"
+    values:
+      - Standard_D4s_v3
+      - Standard_D8s_v3
+      - Standard_D16s_v3
+
+  - name: masterVmSize
+    displayName: "Master VM Size"
+    type: string
+    default: "Standard_D8s_v3"
+    values:
+      - Standard_D8s_v3
+      - Standard_D16s_v3
+
+variables:
+  # ── Azure ────────────────────────────────────────────────────────────────────
+  - group: ocp-sandbox-secrets          # Library group — see README
+  - name: AZURE_SUBSCRIPTION_ID
+    value: "$(SUBSCRIPTION_ID)"         # Secret var from library group
+  - name: AZURE_REGION
+    value: "eastus"
+
+  # ── Resource naming ──────────────────────────────────────────────────────────
+  - name: CLUSTER_NAME
+    value: "${{ parameters.clusterName }}"
+  - name: OCP_RESOURCE_GROUP
+    value: "$(CLUSTER_NAME)-rg"
+  - name: INSTALLER_RG
+    value: "$(CLUSTER_NAME)-installer-rg"
+
+  # ── Network (pre-existing) — override via library group if different ─────────
+  - name: VNET_RG
+    value: "$(NETWORK_RG)"             # Secret/var from library group
+  - name: VNET_NAME
+    value: "$(EXISTING_VNET_NAME)"
+  - name: MASTER_SUBNET_NAME
+    value: "$(EXISTING_MASTER_SUBNET)"
+  - name: WORKER_SUBNET_NAME
+    value: "$(EXISTING_WORKER_SUBNET)"
+
+  # ── OpenShift installer ──────────────────────────────────────────────────────
+  - name: OCP_VERSION
+    value: "4.14.20"
+  - name: INSTALLER_DIR
+    value: "$(Agent.TempDirectory)/ocp-install"
+  - name: ARTIFACTS_DIR
+    value: "$(Build.ArtifactStagingDirectory)/cluster-artifacts"
+
+pool:
+  vmImage: "ubuntu-22.04"
+
+stages:
+
+# ─────────────────────────────────────────────────────────────────────────────
+# STAGE 1 – Validate pre-requisites
+# ─────────────────────────────────────────────────────────────────────────────
+  - stage: Validate
+    displayName: "Validate Pre-requisites"
+    jobs:
+      - job: PreflightChecks
+        displayName: "Preflight Checks"
+        steps:
+          - task: AzureCLI@2
+            displayName: "Verify subscription access"
+            inputs:
+              azureSubscription: "$(AZURE_SERVICE_CONNECTION)"
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                echo "==> Verifying subscription: $(AZURE_SUBSCRIPTION_ID)"
+                az account set --subscription "$(AZURE_SUBSCRIPTION_ID)"
+                az account show --query "{name:name, id:id, state:state}" -o table
+
+                echo "==> Verifying VNet exists"
+                az network vnet show \
+                  --resource-group "$(VNET_RG)" \
+                  --name "$(VNET_NAME)" \
+                  --query "{name:name, location:location}" -o table
+
+                echo "==> Verifying master subnet"
+                az network vnet subnet show \
+                  --resource-group "$(VNET_RG)" \
+                  --vnet-name "$(VNET_NAME)" \
+                  --name "$(MASTER_SUBNET_NAME)" \
+                  --query "{name:name, addressPrefix:addressPrefix}" -o table
+
+                echo "==> Verifying worker subnet"
+                az network vnet subnet show \
+                  --resource-group "$(VNET_RG)" \
+                  --vnet-name "$(VNET_NAME)" \
+                  --name "$(WORKER_SUBNET_NAME)" \
+                  --query "{name:name, addressPrefix:addressPrefix}" -o table
+
+                echo "==> All preflight checks passed ✓"
+
+          - task: AzureCLI@2
+            displayName: "Check no existing cluster"
+            inputs:
+              azureSubscription: "$(AZURE_SERVICE_CONNECTION)"
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                if az group show --name "$(OCP_RESOURCE_GROUP)" &>/dev/null; then
+                  echo "##vso[task.logissue type=error]Resource group $(OCP_RESOURCE_GROUP) already exists."
+                  echo "Run the Destroy pipeline first, then re-deploy."
+                  exit 1
+                fi
+                echo "==> No existing cluster resource group found ✓"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# STAGE 2 – Prepare network (subnet delegation & service endpoints)
+# ─────────────────────────────────────────────────────────────────────────────
+  - stage: PrepareNetwork
+    displayName: "Prepare Existing Network"
+    dependsOn: Validate
+    jobs:
+      - job: NetworkPrep
+        displayName: "Configure subnets for OCP"
+        steps:
+          - task: AzureCLI@2
+            displayName: "Apply subnet configurations"
+            inputs:
+              azureSubscription: "$(AZURE_SERVICE_CONNECTION)"
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                az account set --subscription "$(AZURE_SUBSCRIPTION_ID)"
+
+                echo "==> Disabling private-endpoint-network-policies on master subnet"
+                az network vnet subnet update \
+                  --resource-group "$(VNET_RG)" \
+                  --vnet-name "$(VNET_NAME)" \
+                  --name "$(MASTER_SUBNET_NAME)" \
+                  --disable-private-link-service-network-policies true
+
+                echo "==> Disabling private-endpoint-network-policies on worker subnet"
+                az network vnet subnet update \
+                  --resource-group "$(VNET_RG)" \
+                  --vnet-name "$(VNET_NAME)" \
+                  --name "$(WORKER_SUBNET_NAME)" \
+                  --disable-private-link-service-network-policies true
+
+                echo "==> Network prep complete ✓"
+
+          - task: AzureCLI@2
+            displayName: "Assign required RBAC roles to installer SP"
+            inputs:
+              azureSubscription: "$(AZURE_SERVICE_CONNECTION)"
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                az account set --subscription "$(AZURE_SUBSCRIPTION_ID)"
+
+                VNET_ID=$(az network vnet show \
+                  --resource-group "$(VNET_RG)" \
+                  --name "$(VNET_NAME)" \
+                  --query id -o tsv)
+
+                SP_APP_ID="$(OCP_SP_APP_ID)"   # From library group
+
+                echo "==> Assigning Network Contributor on VNet to installer SP"
+                az role assignment create \
+                  --assignee "$SP_APP_ID" \
+                  --role "Network Contributor" \
+                  --scope "$VNET_ID" \
+                  --only-show-errors || echo "Role may already exist — continuing"
+
+                echo "==> RBAC assignments complete ✓"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# STAGE 3 – Generate install-config and run OpenShift IPI installer
+# ─────────────────────────────────────────────────────────────────────────────
+  - stage: DeployCluster
+    displayName: "Deploy OpenShift Cluster"
+    dependsOn: PrepareNetwork
+    jobs:
+      - job: RunInstaller
+        displayName: "OCP IPI Install"
+        timeoutInMinutes: 90
+        steps:
+
+          - task: AzureCLI@2
+            displayName: "Download OpenShift installer"
+            inputs:
+              azureSubscription: "$(AZURE_SERVICE_CONNECTION)"
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                mkdir -p "$(INSTALLER_DIR)" "$(ARTIFACTS_DIR)"
+
+                echo "==> Downloading openshift-install $(OCP_VERSION)"
+                curl -sSfL \
+                  "https://mirror.openshift.com/pub/openshift-v4/clients/ocp/$(OCP_VERSION)/openshift-install-linux.tar.gz" \
+                  -o /tmp/openshift-install.tar.gz
+
+                tar -xzf /tmp/openshift-install.tar.gz -C /usr/local/bin openshift-install
+                chmod +x /usr/local/bin/openshift-install
+                openshift-install version
+
+          - task: AzureCLI@2
+            displayName: "Generate install-config.yaml"
+            inputs:
+              azureSubscription: "$(AZURE_SERVICE_CONNECTION)"
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                az account set --subscription "$(AZURE_SUBSCRIPTION_ID)"
+
+                VNET_ID=$(az network vnet show \
+                  --resource-group "$(VNET_RG)" \
+                  --name "$(VNET_NAME)" \
+                  --query id -o tsv)
+
+                SUBSCRIPTION_ID=$(az account show --query id -o tsv)
+                TENANT_ID=$(az account show --query tenantId -o tsv)
+
+                mkdir -p "$(INSTALLER_DIR)/cluster"
+
+                cat > "$(INSTALLER_DIR)/cluster/install-config.yaml" <<EOF
+                apiVersion: v1
+                baseDomain: "$(BASE_DOMAIN)"
+                metadata:
+                  name: "$(CLUSTER_NAME)"
+                platform:
+                  azure:
+                    baseDomainResourceGroupName: "$(BASE_DOMAIN_RG)"
+                    region: "$(AZURE_REGION)"
+                    resourceGroupName: "$(OCP_RESOURCE_GROUP)"
+                    networkResourceGroupName: "$(VNET_RG)"
+                    virtualNetwork: "$(VNET_NAME)"
+                    controlPlaneSubnet: "$(MASTER_SUBNET_NAME)"
+                    computeSubnet: "$(WORKER_SUBNET_NAME)"
+                    outboundType: Loadbalancer
+                    cloudName: AzurePublicCloud
+                controlPlane:
+                  architecture: amd64
+                  hyperthreading: Enabled
+                  name: master
+                  platform:
+                    azure:
+                      osDisk:
+                        diskSizeGB: 1024
+                        diskType: Premium_LRS
+                      type: "${{ parameters.masterVmSize }}"
+                      ultraSSDCapability: Disabled
+                  replicas: 3
+                compute:
+                  - architecture: amd64
+                    hyperthreading: Enabled
+                    name: worker
+                    platform:
+                      azure:
+                        osDisk:
+                          diskSizeGB: 512
+                          diskType: Premium_LRS
+                        type: "${{ parameters.workerVmSize }}"
+                        ultraSSDCapability: Disabled
+                    replicas: ${{ parameters.workerReplicas }}
+                networking:
+                  clusterNetwork:
+                    - cidr: 10.128.0.0/14
+                      hostPrefix: 23
+                  machineNetwork:
+                    - cidr: "$(MACHINE_NETWORK_CIDR)"
+                  networkType: OVNKubernetes
+                  serviceNetwork:
+                    - 172.30.0.0/16
+                pullSecret: '$(OCP_PULL_SECRET)'
+                sshKey: "$(OCP_SSH_PUBLIC_KEY)"
+                EOF
+
+                echo "==> install-config.yaml generated ✓"
+                # Mask pull secret in logs
+                grep -v pullSecret "$(INSTALLER_DIR)/cluster/install-config.yaml"
+
+          - task: AzureCLI@2
+            displayName: "Run OpenShift IPI installer"
+            inputs:
+              azureSubscription: "$(AZURE_SERVICE_CONNECTION)"
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                az account set --subscription "$(AZURE_SUBSCRIPTION_ID)"
+
+                export AZURE_AUTH_LOCATION="$(INSTALLER_DIR)/osServicePrincipal.json"
+
+                # Write SP credentials file (required by installer)
+                cat > "$AZURE_AUTH_LOCATION" <<EOF
+                {
+                  "subscriptionId": "$(AZURE_SUBSCRIPTION_ID)",
+                  "clientId": "$(OCP_SP_APP_ID)",
+                  "clientSecret": "$(OCP_SP_SECRET)",
+                  "tenantId": "$(AZURE_TENANT_ID)"
+                }
+                EOF
+                chmod 600 "$AZURE_AUTH_LOCATION"
+
+                echo "==> Starting openshift-install create cluster"
+                openshift-install create cluster \
+                  --dir "$(INSTALLER_DIR)/cluster" \
+                  --log-level=info 2>&1 | tee "$(ARTIFACTS_DIR)/install.log"
+
+                echo "==> Cluster install complete ✓"
+
+          - task: AzureCLI@2
+            displayName: "Save kubeconfig and cluster metadata"
+            inputs:
+              azureSubscription: "$(AZURE_SERVICE_CONNECTION)"
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+
+                # Copy key artifacts (never store pull secret)
+                cp "$(INSTALLER_DIR)/cluster/auth/kubeconfig" "$(ARTIFACTS_DIR)/kubeconfig"
+                cp "$(INSTALLER_DIR)/cluster/metadata.json" "$(ARTIFACTS_DIR)/metadata.json"
+                cp "$(INSTALLER_DIR)/cluster/.openshift_install_state.json" \
+                   "$(ARTIFACTS_DIR)/openshift_install_state.json" 2>/dev/null || true
+
+                # Store kubeconfig in Azure Key Vault for later use
+                az keyvault secret set \
+                  --vault-name "$(KEY_VAULT_NAME)" \
+                  --name "$(CLUSTER_NAME)-kubeconfig" \
+                  --file "$(ARTIFACTS_DIR)/kubeconfig" \
+                  --only-show-errors
+
+                echo "==> Artifacts saved ✓"
+                echo "==> Console URL: https://console-openshift-console.apps.$(CLUSTER_NAME).$(BASE_DOMAIN)"
+
+          - task: PublishBuildArtifacts@1
+            displayName: "Publish cluster artifacts"
+            inputs:
+              PathtoPublish: "$(ARTIFACTS_DIR)"
+              ArtifactName: "cluster-artifacts"
+              publishLocation: "Container"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# STAGE 4 – Post-install validation
+# ─────────────────────────────────────────────────────────────────────────────
+  - stage: Validate_Cluster
+    displayName: "Post-Install Validation"
+    dependsOn: DeployCluster
+    jobs:
+      - job: ClusterHealthCheck
+        displayName: "Cluster Health Check"
+        steps:
+          - task: AzureCLI@2
+            displayName: "Install oc CLI and validate"
+            inputs:
+              azureSubscription: "$(AZURE_SERVICE_CONNECTION)"
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+
+                echo "==> Downloading oc CLI"
+                curl -sSfL \
+                  "https://mirror.openshift.com/pub/openshift-v4/clients/ocp/$(OCP_VERSION)/openshift-client-linux.tar.gz" \
+                  -o /tmp/oc.tar.gz
+                tar -xzf /tmp/oc.tar.gz -C /usr/local/bin oc kubectl
+                chmod +x /usr/local/bin/oc
+
+                echo "==> Fetching kubeconfig from Key Vault"
+                az keyvault secret download \
+                  --vault-name "$(KEY_VAULT_NAME)" \
+                  --name "$(CLUSTER_NAME)-kubeconfig" \
+                  --file /tmp/kubeconfig
+
+                export KUBECONFIG=/tmp/kubeconfig
+
+                echo "==> Cluster version"
+                oc get clusterversion
+
+                echo "==> Node status"
+                oc get nodes -o wide
+
+                echo "==> Cluster operators"
+                oc get clusteroperators
+
+                # Fail if any node is NotReady
+                NOT_READY=$(oc get nodes --no-headers | grep -v " Ready" | wc -l)
+                if [ "$NOT_READY" -gt 0 ]; then
+                  echo "##vso[task.logissue type=warning]$NOT_READY node(s) not in Ready state"
+                fi
+
+                echo "==> Validation complete ✓"

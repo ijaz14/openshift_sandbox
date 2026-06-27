@@ -1,0 +1,89 @@
+# =============================================================================
+# OpenShift Worker Scale Pipeline
+# Scale worker nodes up/down without redeploying the cluster
+# =============================================================================
+
+trigger: none
+
+parameters:
+  - name: clusterName
+    displayName: "Cluster Name"
+    type: string
+    default: "ocp-sandbox"
+
+  - name: workerReplicas
+    displayName: "Desired Worker Replica Count"
+    type: number
+    default: 2
+
+variables:
+  - group: ocp-sandbox-secrets
+  - name: CLUSTER_NAME
+    value: "${{ parameters.clusterName }}"
+  - name: OCP_VERSION
+    value: "4.14.20"
+
+pool:
+  vmImage: "ubuntu-22.04"
+
+stages:
+  - stage: ScaleWorkers
+    displayName: "Scale Worker Nodes"
+    jobs:
+      - job: Scale
+        displayName: "Patch MachineSet"
+        steps:
+          - task: AzureCLI@2
+            displayName: "Install oc CLI"
+            inputs:
+              azureSubscription: "$(AZURE_SERVICE_CONNECTION)"
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                curl -sSfL \
+                  "https://mirror.openshift.com/pub/openshift-v4/clients/ocp/$(OCP_VERSION)/openshift-client-linux.tar.gz" \
+                  -o /tmp/oc.tar.gz
+                tar -xzf /tmp/oc.tar.gz -C /usr/local/bin oc
+                chmod +x /usr/local/bin/oc
+
+          - task: AzureCLI@2
+            displayName: "Scale worker MachineSets"
+            inputs:
+              azureSubscription: "$(AZURE_SERVICE_CONNECTION)"
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+
+                az keyvault secret download \
+                  --vault-name "$(KEY_VAULT_NAME)" \
+                  --name "$(CLUSTER_NAME)-kubeconfig" \
+                  --file /tmp/kubeconfig
+
+                export KUBECONFIG=/tmp/kubeconfig
+                REPLICAS="${{ parameters.workerReplicas }}"
+
+                echo "==> Current MachineSets"
+                oc get machineset -n openshift-machine-api
+
+                # Patch all worker MachineSets to the desired replica count
+                for MS in $(oc get machineset -n openshift-machine-api \
+                              -l "machine.openshift.io/cluster-api-machine-role=worker" \
+                              -o jsonpath='{.items[*].metadata.name}'); do
+                  echo "==> Scaling MachineSet $MS to $REPLICAS replicas"
+                  oc scale machineset "$MS" \
+                    -n openshift-machine-api \
+                    --replicas="$REPLICAS"
+                done
+
+                echo "==> Waiting for machines to be Ready"
+                oc wait machines \
+                  -n openshift-machine-api \
+                  --for=condition=Ready \
+                  --timeout=15m \
+                  -l "machine.openshift.io/cluster-api-machine-role=worker" || true
+
+                echo "==> Final node status"
+                oc get nodes -o wide
+
+                echo "==> Scale operation complete ✓"
