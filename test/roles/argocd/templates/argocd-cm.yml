@@ -1,0 +1,50 @@
+# kind: ConfigMap
+# apiVersion: v1
+# metadata:
+#   name: argocd-cm
+#   namespace: openshift-gitops
+# data:
+#   repositories: |
+#     - url: "{{ devops_platform_url }}"
+#       passwordSecret:
+#         name: argocd-devops-access
+#         key: pat
+#       usernameSecret:
+#         name: argocd-devops-access
+#         key: username
+
+
+kind: ConfigMap
+apiVersion: v1
+metadata:
+  name: argocd-cm
+  namespace: openshift-gitops
+  labels:
+    app.kubernetes.io/managed-by: openshift-gitops
+    app.kubernetes.io/name: argocd-cm
+    app.kubernetes.io/part-of: argocd
+data:
+  admin.enabled: 'true'
+  statusbadge.enabled: 'false'
+  resource.exclusions: |
+    - apiGroups:
+      - tekton.dev
+      clusters:
+      - '*'
+      kinds:
+      - TaskRun
+      - PipelineRun
+  ga.trackingid: ''
+  ga.anonymizeusers: 'false'
+  help.chatUrl: ''
+  url: >-
+    https://openshift-gitops-server-openshift-gitops.apps.{{ private_dns }}
+  help.chatText: ''
+  kustomize.buildOptions: ''
+  resource.inclusions: ''
+  repositories: ''  
+  repository.credentials: ''
+  dex.config: {{ dex_config }}
+  users.anonymous.enabled: 'false'
+  configManagementPlugins: ''
+  application.instanceLabelKey: ''

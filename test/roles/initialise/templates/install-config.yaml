@@ -1,0 +1,52 @@
+apiVersion: v1
+baseDomain: {{ base_domain }}
+credentialsMode: {{ credentials_mode }}
+compute:
+- architecture: amd64
+  hyperthreading: {{ worker_hyperthreading }}
+  name: worker
+  platform:
+    azure:
+      osDisk:
+        diskSizeGB: 1024 
+      type: {{ worker_compute_type }}  
+  replicas: {{ worker_replicas }}  
+controlPlane:
+  architecture: amd64
+  hyperthreading: {{ master_hyperthreading }}
+  name: master
+  platform: 
+    azure:
+      osDisk:
+        diskSizeGB: 512
+      type: {{ master_compute_type }}  
+  replicas: {{ master_replicas }}  
+metadata:
+  creationTimestamp: null
+  name: {{ cluster_name }}  
+networking:
+  clusterNetwork:
+  - cidr: {{ cluster_network_cidr }}  
+    hostPrefix: 23
+  machineNetwork:
+  - cidr: {{ machine_network_cidr }}
+  networkType: OVNKubernetes
+  ovnKubernetesConfig:
+      ipsecConfig: {}
+  serviceNetwork:
+  - {{ service_network }}
+platform:
+  azure:
+    baseDomainResourceGroupName: {{ base_domain_rg }}  
+    resourceGroupName: {{ ocp_resource_group }}
+    networkResourceGroupName: {{ vnet_rg }}
+    virtualNetwork: {{ vnet_name }}
+    controlPlaneSubnet: {{ master_subnet }}  
+    computeSubnet: {{ worker_subnet }}
+    outboundType: UserDefinedRouting 
+    cloudName: AzurePublicCloud
+    region: {{ azure_region }}
+publish: Internal
+pullSecret: '{{ pull_secret.stdout | b64decode }}'
+sshKey: |
+  {{ ssh_key }}

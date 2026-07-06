@@ -1,0 +1,64 @@
+- name: Login to SP
+  shell: az login --service-principal --username {{ servicePrincipalId }} --password {{ servicePrincipalKey }} --tenant {{ tenant_id }}
+  no_log: true
+
+- name: Get Pull secret from keyvault 
+  shell: az keyvault secret show --name "pipeline-openshift-kubeconfig" --vault-name "{{ keyvault_name_secrets }}" --subscription {{ subscription_id }} --query "value"
+  register: kubeadmin_config 
+  no_log: true
+
+- name: Create kubeconfig folder
+  shell: mkdir -p ~/.kube
+
+- name: create kubeconfig file
+  shell: echo "{{ kubeadmin_config.stdout }}" > ~/.kube/config
+  no_log: true
+
+- name: create kubeconfig file
+  shell: base64 -d ~/.kube/config > ~/.kube/kubeconfig
+  no_log: true
+
+- name: setup policy definitation - adding workers to availability sets
+  shell: az deployment create --location {{ azure_region }} --subscription {{ subscription_id }} \
+        --template-file "{{ role_path }}/files/{{ policydefname }}.json"
+        --parameters allowedAvailabilitySets="/subscriptions/{{ subscription_id }}/resourcegroups/{{ ocp_resource_group }}/providers/microsoft.compute/availabilitysets/avail-{{ base_resource_name }}-1-ocp-workers"
+        --parameters workers_pattern="{{ workers_machine_pattern }}" \
+        --parameters infra_pattern="{{ infra_machine_pattern }}"
+
+- name: Wait for 60 seconds for policy definitation to be created
+  pause: seconds=60
+
+- name: setup policy assignment - adding workers to availability sets
+  shell: az deployment create --location {{ azure_region }} --subscription {{ subscription_id }} \
+          --template-file "{{ role_path }}/files/{{ policyassignment }}.json" \
+          --parameters "{{ role_path }}/files/{{ policyparams }}.json"
+
+- name: Change Image Registry configs to use existing storage account and container
+  shell: oc patch configs.imageregistry.operator.openshift.io/cluster --type merge --patch '{"spec":{"storage":{"azure":{"accountName":"{{ storage_sa_v2 }}", "container":"imageregistry"}}}}' --kubeconfig ~/.kube/kubeconfig
+
+- name: Deploy Infra
+  # Configure the template module to use dynamic values from the loop
+  template:
+    src: '{{ item.src }}'
+    dest: '{{ item.dest }}'
+  # Each item has a 'src' and a 'dest'
+  loop:
+    - { src: 'templates/99-openshift-cluster-api_infra-machineset.yaml', dest: '{{role_path}}/files/99-openshift-cluster-api_infra-machineset.yaml' }
+
+- name: Apply Infra
+  shell: oc apply -f {{role_path}}/files/99-openshift-cluster-api_infra-machineset.yaml --kubeconfig ~/.kube/kubeconfig
+
+- name: Deploy workers
+  # Configure the template module to use dynamic values from the loop
+  template:
+    src: '{{ item.src }}'
+    dest: '{{ item.dest }}'
+  # Each item has a 'src' and a 'dest'
+  loop:
+    - { src: 'templates/99-openshift-cluster-api_worker-machineset.yaml', dest: '{{role_path}}/files/99-openshift-cluster-api_worker-machineset.yaml' }
+
+- name: Apply workers
+  shell: oc apply -f {{role_path}}/files/99-openshift-cluster-api_worker-machineset.yaml --kubeconfig ~/.kube/kubeconfig
+
+- name: Wait for installation to complete
+  shell: ./config/openshift-install --dir={{ install_path }} wait-for install-complete 

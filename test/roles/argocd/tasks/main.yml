@@ -1,0 +1,113 @@
+- name: Login to SP
+  shell: az login --service-principal --username {{ servicePrincipalId }} --password {{ servicePrincipalKey }} --tenant {{ tenant_id }}
+
+- name: create service principal in local .azure folder - required by openshift installer
+  shell: echo '{"subscriptionId":"{{ subscription_id }}","clientId":"{{ servicePrincipalId }}","clientSecret":"{{ servicePrincipalKey }}","tenantId":"{{ tenant_id }}"}' > ~/.azure/osServicePrincipal.json
+  
+- name: Get Kubeadmin from keyvault
+  shell: az keyvault secret show --name "pipeline-openshift-kubeadmin" --vault-name "{{ keyvault_name_secrets }}" --query "value"
+  register: kubeadmin_password
+
+# LOGIN BYPASS - USE KUBECONFIG DUE TO OPERATOR ISSUES - START
+- name: Get Pull secret from keyvault
+  shell: az keyvault secret show --name "pipeline-openshift-kubeconfig" --vault-name "{{ keyvault_name_secrets }}" --query "value"
+  register: kubeadmin_config
+
+- debug:
+    msg: "{{ kubeadmin_config.stdout | b64decode }}"
+
+- name: Create kubeconfig folder
+  shell: mkdir -p ~/.kube
+
+- name: create kubeconfig file
+  shell: echo "{{ kubeadmin_config.stdout }}" > ~/.kube/config
+
+- name: create kubeconfig file
+  shell: base64 -d ~/.kube/config > ~/.kube/kubeconfig
+# LOGIN BYPASS - USE KUBECONFIG DUE TO OPERATOR ISSUES - END
+
+## DEFAULT LOGIN BYPASS --- START
+# - name: Login to Openshift cluster
+#   shell: oc login --insecure-skip-tls-verify=true https://api.{{ private_dns }}:6443/ -u "kubeadmin" -p {{ kubeadmin_password.stdout }} 
+#   no_log: True
+## DEFAULT LOGIN BYPASS --- END
+
+- name: deploy subscription yaml
+  shell: oc apply -f {{role_path}}/files/subscription.yml --kubeconfig ~/.kube/kubeconfig
+
+- name: Wait for 120 seconds for subscription to install the gitops operator
+  pause: seconds=120
+
+- name: Create the openshift-gitops namespace where Argo CD will be installed
+  shell: oc apply -f {{role_path}}/files/gitops-namespace.yml --kubeconfig ~/.kube/kubeconfig
+
+- name: deploy argocd instance yaml
+  shell: oc apply -f {{role_path}}/files/argocd-instance.yml --kubeconfig ~/.kube/kubeconfig
+
+- name: Wait for 120 seconds for subscription to instance argocd instance
+  pause: seconds=120
+
+- name: Create the Platform project within Argo CD
+  shell: oc apply -f {{role_path}}/files/integration-project.yml --kubeconfig ~/.kube/kubeconfig
+
+- name: Create the Integration project within Argo CD
+  shell: oc apply -f {{role_path}}/files/platform-project.yml --kubeconfig ~/.kube/kubeconfig
+
+#### For SSH connection to repos
+
+# - name: Get secret from keyvault and decode through base64
+#   shell: az keyvault secret show --name "argocd_private_key" --vault-name "{{ keyvault_name_secrets }}" --query "value" | base64 -d 
+#   register: argocd_private_key
+
+# - name: Create a secret in the Openshift Cluster
+#   shell: oc create secret generic argocd-private-key --from-literal=sshPrivateKey='{{ argocd_private_key.stdout }}'
+
+# - name: Patch the Argo CD configmap to connect to the integration and platform Azure repositories
+#   shell: oc patch -n openshift-gitops configmap/argocd-cm --type merge --patch '{"data": {"repositories": "- url: git@ssh.dev.azure.com:v3/dhapi-platform/APIGW-Platform/adha-platform-ocp-gitops\n  sshPrivateKeySecret:\n    name: argocd-private-key\n    key: sshPrivateKey\n- url: git@ssh.dev.azure.com:v3/dhapi-platform/APIGW-Platform/adha-integration-app-gitops\n  sshPrivateKeySecret:\n    name: argocd-private-key\n    key: sshPrivateKey\n"}}' 
+
+#### For HTTPS connection to repos
+- name: Get secret from keyvault
+  shell: az keyvault secret show --name "platform-openshift-gitops-repo-token" --vault-name "{{ keyvault_name_secrets }}" --query "value"
+  register: argocd_devops_secret
+
+- name: Create a secret in the Openshift Cluster
+  shell: oc create secret -n openshift-gitops generic argocd-devops-access --from-literal=pat="{{ argocd_devops_secret.stdout }}" --from-literal=username="{{ azure_repo_username }}" --kubeconfig ~/.kube/kubeconfig
+  ignore_errors: yes
+
+
+- name: Save dex config for patching
+  shell: oc get cm argocd-cm --kubeconfig ~/.kube/kubeconfig -o json | jq '."data"."dex.config"'
+  register: dex_config_cmds
+
+- set_fact:
+    dex_config: "{{ dex_config_cmds.stdout }}"
+
+- name: Generate Config Map
+  # Configure the template module to use dynamic values from the loop
+  template:
+    src: '{{ item.src }}'
+    dest: '{{ item.dest }}'
+  # Each item has a 'src' and a 'dest'
+  loop:
+    - { src: 'templates/argocd-cm.yml', dest: '{{role_path}}/files/argocd-cm.yml' }
+
+- name: Patch the Argo CD configmap to connect to the repositories
+  shell: oc apply -f {{role_path}}/files/argocd-cm.yml --kubeconfig ~/.kube/kubeconfig
+
+- name: Give ArgoCD Cluster Admin Role
+  shell: oc apply -f {{role_path}}/files/argocd-sa-rolebinding.yml --kubeconfig ~/.kube/kubeconfig
+
+- name: Patch the ArgoCD Route and increase timeout
+  shell: oc annotate route openshift-gitops-server --overwrite haproxy.router.openshift.io/timeout=180s -n openshift-gitops --kubeconfig ~/.kube/kubeconfig
+
+# TO BE UPDATED LATER: The above CM apply should be replaced with a patch for the following:
+# oc patch -n openshift-gitops configmap/argocd-cm -p "
+# data:
+  # repositories:
+  #   - url: "{{ devops_platform_url }}"
+  #     passwordSecret:
+  #       name: argocd-devops-access
+  #       key: pat
+  #     usernameSecret:
+  #       name: argocd-devops-access
+  #       key: username

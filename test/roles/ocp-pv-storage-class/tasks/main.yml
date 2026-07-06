@@ -1,0 +1,94 @@
+- name: Login to SP
+  shell: az login --service-principal --username {{ servicePrincipalId }} --password {{ servicePrincipalKey }} --tenant {{ tenant_id }}
+  no_log: true
+
+- name: Create Storage Account v2 for OC PVs
+  shell: az deployment group create -g {{ ocp_resource_group }} --subscription {{ subscription_id }} \
+          --template-file "{{role_path}}/files/ocp_pv_sa_v2.json" \
+          --parameters location="{{ azure_region }}" \
+          --parameters storageAccountName="{{ sa_pv_v2_name }}" \
+          --parameters pepSubnetId="{{ private_endpoints_subnet  }}" \
+          --parameters pepFileName="pep-{{ sa_pv_v2_name }}-file" \
+          --parameters pepBlobName="pep-{{ sa_pv_v2_name }}-blob" \
+          --parameters accountType="Standard_RAGRS" \
+          --parameters accessTier="Hot" \
+          --parameters minimumTlsVersion="TLS1_2" \
+          --parameters supportsHttpsTrafficOnly=true \
+          --parameters allowBlobPublicAccess=false \
+          --parameters allowSharedKeyAccess=true \
+          --parameters allowCrossTenantReplication=false \
+          --parameters defaultOAuth=false \
+          --parameters isShareSoftDeleteEnabled=true \
+          --parameters shareSoftDeleteRetentionDays=7 
+
+- name: Get Storage Account Principal ID
+  shell: az storage account show \
+    --name {{ sa_pv_v2_name }} \
+    --resource-group {{ ocp_resource_group }} --subscription {{ subscription_id }} \
+    --query identity.principalId -o tsv
+  register: sa_principal_id
+
+- name: Get Key Vault ID
+  shell: az keyvault show \
+    --resource-group {{ sa_pv_kv_rg }} \
+    --name {{ sa_encryption_kv_name }} --subscription {{ subscription_id }} \
+    --query 'id' --output tsv
+  register: sa_pv_kv_id
+
+#- name: Assign Crypto User Role for KV to SA
+#  shell: az role assignment create --assignee-object-id {{ sa_principal_id.stdout }} \
+#            --assignee-principal-type ServicePrincipal \
+#            --subscription {{ subscription_id }} \
+#            --role "Key Vault Crypto Service Encryption User" \
+#            --scope {{ sa_pv_kv_id.stdout }}
+
+- name: Enable CMK Encryption in Storage Account
+  shell: az deployment group create -g {{ ocp_resource_group }} --subscription {{ subscription_id }} \
+          --template-file "{{role_path}}/files/ocp_pv_sa_v2_encryption.json" \
+          --parameters storageAccountName="{{ sa_pv_v2_name }}" \
+          --parameters location="{{ azure_region }}" \
+          --parameters keyName="{{ sa_encryption_key_name }}" \
+          --parameters keyvaulturi="{{ sa_encryption_kv_uri }}" \
+          --parameters accountType="Standard_RAGRS" \
+          --parameters accessTier="Hot" \
+          --parameters minimumTlsVersion="TLS1_2" \
+          --parameters supportsHttpsTrafficOnly=true \
+          --parameters allowBlobPublicAccess=false \
+          --parameters allowSharedKeyAccess=true \
+          --parameters allowCrossTenantReplication=false \
+          --parameters defaultOAuth=false 
+
+## Put Acecss Key in KV
+- name: Retrieve access key for PV Storage Account
+  shell: az storage account keys list -g {{ ocp_resource_group }} -n {{ sa_pv_v2_name }} --subscription {{ subscription_id }} | jq -j .[0].value
+  register: sa_pv_v2_access_key
+
+- name: Put Storage Account access key in KV for use by OCP Applications
+  shell: az keyvault secret set --name sa-ocppv-access-key-{{ dc_region }} --vault-name {{ app_keyvault_name }} --value {{ sa_pv_v2_access_key.stdout }}  -o none 
+
+
+## Create storage class for azure-disks
+## Utilises DES for encrypting disks
+## Set this as the default storage class for the cluster
+
+- name: Get Pull secret from keyvault
+  shell: az keyvault secret show --name "pipeline-openshift-kubeadmin" --vault-name "{{ keyvault_name_secrets }}" --query "value"
+  register: kubeadmin_password
+
+- name: Login to Openshift cluster
+  shell: oc login --insecure-skip-tls-verify=true https://api.{{ private_dns }}:6443/ -u kubeadmin -p {{ kubeadmin_password.stdout }}
+  no_log: true
+
+- name: Create Storage Class from template
+  template:
+      src: "templates/storageclass.yaml"
+      dest: "{{role_path}}/populated-storageclass.yml"
+      mode: "0660"
+
+- name: Apply Storage Class manifest
+  shell: oc apply -f {{role_path}}/populated-storageclass.yml
+  no_log: true
+
+- name: Apply Storage Class manifest unset existing default
+  shell: oc apply -f {{role_path}}/files/storageclass_unset_default.yaml
+  no_log: true

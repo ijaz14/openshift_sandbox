@@ -1,0 +1,92 @@
+{
+    "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+    "contentVersion": "1.0.0.0",
+    "parameters": {
+        "baseName": {
+            "type": "String"
+        },
+        "azureRegion": {
+            "type": "String"
+        },
+        "masterSubnetId": {
+            "type": "String"
+        },
+        "workerSubnetId": {
+            "type": "String"
+        },
+        "devopsSubnetId": {
+            "type": "String"
+        } 
+    },
+    "variables": {
+        "baseName" : "[parameters('baseName')]",
+        "masterSubnetId": "[parameters('masterSubnetId')]",
+        "workerSubnetId": "[parameters('workerSubnetId')]",
+        "devopsSubnetId": "[parameters('devopsSubnetId')]"
+    },
+    "resources": [
+        {
+            "type": "Microsoft.Storage/storageAccounts",
+            "apiVersion": "2021-04-01",
+            "name": "[parameters('baseName')]",
+            "location": "[parameters('azureRegion')]",
+            "sku": {
+                "name":  "Standard_LRS"
+            },
+            "properties": {
+                "networkAcls": {
+                    "bypass": "AzureServices",
+                    "virtualNetworkRules": [
+                        {
+                            "id": "[parameters('masterSubnetId')]",
+                            "action": "Allow"
+                        },
+                        {
+                            "id": "[parameters('workerSubnetId')]",
+                            "action": "Allow"
+                        },
+                        {
+                            "id": "[parameters('devopsSubnetId')]",
+                            "action": "Allow"
+                        }
+                    ],
+                    "ipRules": [],
+                    "defaultAction": "Deny"
+                }
+            }
+        },
+        {
+            "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+            "apiVersion": "2021-04-01",
+            "name": "[concat(parameters('baseName'), '/default/vhd')]",
+            "dependsOn": [
+                "[resourceId('Microsoft.Storage/storageAccounts', parameters('baseName'))]"
+            ]
+        },
+        {
+            "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+            "apiVersion": "2021-04-01",
+            "name": "[concat(parameters('baseName'), '/default/files')]",
+            "dependsOn": [
+                "[resourceId('Microsoft.Storage/storageAccounts', parameters('baseName'))]"
+            ],
+            "properties": {
+                "publicAccess": "Blob"
+            }
+        },
+        {
+            "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+            "apiVersion": "2021-04-01",
+            "name": "[concat(parameters('baseName'), '/default/imageregistry')]",
+            "dependsOn": [
+                "[resourceId('Microsoft.Storage/storageAccounts', parameters('baseName'))]"
+            ]
+        }
+    ],
+    "outputs": {
+        "accountKey": {
+          "type": "string",
+          "value": "[listKeys(variables('baseName'), '2021-04-01').keys[0].value]"
+        }
+    }
+}

@@ -1,0 +1,14 @@
+- name: Login to SP
+  shell: az login --service-principal --username {{ servicePrincipalId }} --password {{ servicePrincipalKey }} --tenant {{ tenant_id }}
+  no_log: true
+
+- name: create service principal in local .azure folder - required by openshift installer
+  shell: echo '{"subscriptionId":"{{ subscription_id }}","clientId":"{{ servicePrincipalId }}","clientSecret":"{{ servicePrincipalKey }}","tenantId":"{{ tenant_id }}"}' > ~/.azure/osServicePrincipal.json
+  no_log: true
+
+- name: Create DNS Record Set
+  shell: az deployment group create -g {{ base_domain_rg }} --subscription {{ subscription_id }} \
+          --template-file "{{role_path}}/files/arm_ocp_dns_record_set.json" \
+          --parameters privateDNSZoneName="{{ private_dns_common }}" \
+          --parameters privateIPAddressApp="{{ internal_lb_apps_id }}" \
+          --subscription "{{ subscription_id_conn }}"

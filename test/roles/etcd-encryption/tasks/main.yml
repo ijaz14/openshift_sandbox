@@ -1,0 +1,40 @@
+- name: Login to SP
+  shell: az login --service-principal --username {{ servicePrincipalId }} --password {{ servicePrincipalKey }} --tenant {{ tenant_id }}
+  no_log: true
+
+- name: create service principal in local .azure folder - required by openshift installer
+  shell: echo '{"subscriptionId":"{{ subscription_id }}","clientId":"{{ servicePrincipalId }}","clientSecret":"{{ servicePrincipalKey }}","tenantId":"{{ tenant_id }}"}' > ~/.azure/osServicePrincipal.json
+  no_log: true
+  
+- name: Get Pull secret from keyvault
+  shell: az keyvault secret show --name "pipeline-openshift-kubeadmin" --vault-name "{{ keyvault_name_secrets }}" --query "value"
+  register: kubeadmin_password
+  no_log: true
+
+- name: Login to Openshift cluster
+  shell: oc login --insecure-skip-tls-verify=true https://api.{{ private_dns }}:6443/ -u kubeadmin -p {{ kubeadmin_password.stdout }}
+  no_log: true
+
+- name: Patch the api server with crypto to encrypt etcd
+  shell: oc patch apiserver cluster --type merge --patch '{"spec":{"encryption":{"type":"aescbc"}}}'
+
+- name: Review the Encrypted status condition for the OpenShift API server
+  shell: oc get openshiftapiserver -o=jsonpath='{range .items[0].status.conditions[?(@.type=="Encrypted")]}{.reason}{"\n"}{.message}{"\n"}'
+  register: task_result
+  until: task_result.stdout is search('EncryptionCompleted') 
+  retries: 40
+  delay: 30
+
+- name: Review the Encrypted status condition for the Kubernetes API server 
+  shell: oc get kubeapiserver -o=jsonpath='{range .items[0].status.conditions[?(@.type=="Encrypted")]}{.reason}{"\n"}{.message}{"\n"}'
+  register: task_result
+  until: task_result.stdout is search('EncryptionCompleted') 
+  retries: 40
+  delay: 30
+
+- name: Review the Encrypted status condition for the OpenShift OAuth API server 
+  shell: oc get authentication.operator.openshift.io -o=jsonpath='{range .items[0].status.conditions[?(@.type=="Encrypted")]}{.reason}{"\n"}{.message}{"\n"}'
+  register: task_result
+  until: task_result.stdout is search('EncryptionCompleted')
+  retries: 40
+  delay: 30

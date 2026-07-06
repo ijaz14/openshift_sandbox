@@ -1,0 +1,118 @@
+name: master-setup
+
+parameters:
+- name: masterNode
+  displayName: Master Node
+  type: string
+  default: master_1
+  values:
+  - master_1
+  - master_2
+  - master_3
+
+trigger: none
+
+stages:
+  # - stage: OpenShiftReplaceMasterNodeNPD_DC1
+  #   displayName: OpenShift Replace Master Node (NPD DC1)
+  #   dependsOn: []
+  #   jobs:
+  #   - deployment: DeployToNPD_DC1
+  #     displayName: Deploy to NPD DC1
+  #     pool: pool-adha-hgw-npd-dc1-01-devops-agents
+  #     environment: platform-npd
+  #     strategy:
+  #       runOnce:
+  #         deploy:
+  #           steps:
+  #           - task: AzureCLI@2
+  #             displayName: Setup ${{ parameters.masterNode }}  # friendly name displayed in the UI
+  #             name: setup_${{ parameters.masterNode }}
+  #             inputs:
+  #               azureSubscription: 'sc-npd-devops-azure-hgw-infra'
+  #               addSpnToEnvironment: true
+  #               scriptType: 'bash'
+  #               scriptLocation: 'inlineScript'
+  #               inlineScript: |
+  #                 ansible-playbook -i ./environments/npd-dc1 setup-replace-master-machine.yml \
+  #                   -e "servicePrincipalId=$servicePrincipalId" \
+  #                   -e "servicePrincipalKey=$servicePrincipalKey" \
+  #                   -e "masterNode=${{ parameters.masterNode }}"
+
+  # - stage: OpenShiftReplaceMasterNodeNPD_DC2
+  #   displayName: OpenShift Replace Master Node (NPD DC2)
+  #   dependsOn: []
+  #   jobs:
+  #   - deployment: DeployToNPD_DC2
+  #     displayName: Deploy to NPD DC2
+  #     pool: pool-adha-hgw-npd-dc2-01-devops-agents
+  #     environment: platform-npd
+  #     strategy:
+  #       runOnce:
+  #         deploy:
+  #           steps:
+  #           - task: AzureCLI@2
+  #             displayName: Setup ${{ parameters.masterNode }}  # friendly name displayed in the UI
+  #             name: setup_${{ parameters.masterNode }}
+  #             inputs:
+  #               azureSubscription: 'sc-npd-devops-azure-hgw-infra'
+  #               addSpnToEnvironment: true
+  #               scriptType: 'bash'
+  #               scriptLocation: 'inlineScript'
+  #               inlineScript: |
+  #                 ansible-playbook -i ./environments/npd-dc2 setup-replace-master-machine.yml \
+  #                   -e "servicePrincipalId=$servicePrincipalId" \
+  #                   -e "servicePrincipalKey=$servicePrincipalKey" \
+  #                   -e "masterNode=${{ parameters.masterNode }}"
+
+  # - stage: OpenShiftReplaceMasterNodePRD_DC1
+  #   displayName: OpenShift Replace Master Node (PRD DC1)
+  #   dependsOn: []
+  #   jobs:
+  #   - deployment: DeployToPRD_DC1
+  #     displayName: Deploy to PRD DC1
+  #     pool: pool-adha-hgw-prd-dc1-01-devops-agents
+  #     environment: platform-prd
+  #     strategy:
+  #       runOnce:
+  #         deploy:
+  #           steps:
+  #           - task: AzureCLI@2
+  #             displayName: Setup ${{ parameters.masterNode }}  # friendly name displayed in the UI
+  #             name: setup_${{ parameters.masterNode }}
+  #             inputs:
+  #               azureSubscription: 'sc-prd-devops-azure-hgw-infra'
+  #               addSpnToEnvironment: true
+  #               scriptType: 'bash'
+  #               scriptLocation: 'inlineScript'
+  #               inlineScript: |
+  #                 ansible-playbook -i ./environments/prd-dc1 setup-replace-master-machine.yml \
+  #                   -e "servicePrincipalId=$servicePrincipalId" \
+  #                   -e "servicePrincipalKey=$servicePrincipalKey" \
+  #                   -e "masterNode=${{ parameters.masterNode }}"
+
+  # - stage: OpenShiftReplaceMasterNodePRD_DC2
+  #   displayName: OpenShift Replace Master Node (PRD DC2)
+  #   dependsOn: []
+  #   jobs:
+  #   - deployment: DeployToPRD_DC2
+  #     displayName: Deploy to PRD DC2
+  #     pool: pool-adha-hgw-prd-dc2-01-devops-agents
+  #     environment: platform-prd
+  #     strategy:
+  #       runOnce:
+  #         deploy:
+  #           steps:
+  #           - task: AzureCLI@2
+  #             displayName: Setup ${{ parameters.masterNode }}  # friendly name displayed in the UI
+  #             name: setup_${{ parameters.masterNode }}
+  #             inputs:
+  #               azureSubscription: 'sc-prd-devops-azure-hgw-infra'
+  #               addSpnToEnvironment: true
+  #               scriptType: 'bash'
+  #               scriptLocation: 'inlineScript'
+  #               inlineScript: |
+  #                 ansible-playbook -i ./environments/prd-dc2 setup-replace-master-machine.yml \
+  #                   -e "servicePrincipalId=$servicePrincipalId" \
+  #                   -e "servicePrincipalKey=$servicePrincipalKey" \
+  #                   -e "masterNode=${{ parameters.masterNode }}"

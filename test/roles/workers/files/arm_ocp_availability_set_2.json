@@ -1,0 +1,85 @@
+{
+    "$schema": "https://schema.management.azure.com/schemas/2018-05-01/subscriptionDeploymentTemplate.json#",
+    "contentVersion": "1.0.0.0",
+    "variables": {
+      "policyName": "add-openshift-workers-to-availability-sets-2",
+      "policyDisplayName": "Policy adds workers to availability set",
+      "policyDescription": "Policy adds workers to availability set"
+    },
+    "parameters": {
+      "allowedAvailabilitySets": {
+        "type": "String",
+        "metadata": {
+          "displayName": "Availability sets",
+          "description": "The list of availability sets",
+          "strongType": "Microsoft.Compute/availabilitySets"
+        }
+      },
+      "workers_pattern": {
+        "type": "String",
+        "metadata": {
+          "displayName": "Worker machine pattern",
+          "description": "The pattern for worker machine"
+        }
+      },
+      "infra_pattern": {
+        "type": "String",
+        "metadata": {
+          "displayName": "Infra machine pattern",
+          "description": "The pattern for Infra machine"
+        }
+      }
+    },
+    "resources": [
+      {
+        "type": "Microsoft.Authorization/policyDefinitions",
+        "name": "[variables('policyName')]",
+        "apiVersion": "2019-09-01",
+        "properties": {
+          "displayName": "[variables('policyDisplayName')]",
+          "policyType": "Custom",
+          "description": "[variables('policyDescription')]",
+          "metadata": {
+            "category": "General"
+          },
+          "mode": "All",
+          "policyRule": {
+            "if": {
+              "allOf": [
+                {
+                  "field": "type",
+                  "equals": "Microsoft.Compute/virtualMachines"
+                },
+                {
+                  "count": {
+                    "value": [
+                      "[parameters('workers_pattern')]",
+                      "[parameters('infra_pattern')]"
+                    ],
+                    "where": {
+                      "field": "name",
+                      "like": "[current()]"
+                    }
+                  },
+                  "greater": 0
+                },
+                {
+                  "field": "Microsoft.Compute/virtualMachines/availabilitySet.id",
+                  "notEquals": "[parameters('allowedAvailabilitySets')]"
+                }
+              ]
+            },
+            "then": {
+              "effect": "append",
+              "details": [
+                {
+                  "field": "Microsoft.Compute/virtualMachines/availabilitySet.id",
+                  "value": "[parameters('allowedAvailabilitySets')]"
+                }
+              ]
+            }
+          }
+        }
+      }
+    ]
+  }

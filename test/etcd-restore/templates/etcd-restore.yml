@@ -1,0 +1,96 @@
+parameters: 
+- name: azureServiceConnection
+  type: string
+- name: ocpNodeName
+  type: string
+- name: ocpPasswordPipelineSecret
+  type: string
+- name: ocpServer
+  type: string
+- name: pipelineKeyVaultName
+  type: string
+- name: resourceGroup
+  type: string
+- name: storageAccount
+  type: string
+- name: subscriptionId
+  type: string
+- name: targetRestorePoint
+  type: string
+  
+steps:
+  - checkout: self
+    path: self # relative to $(Agent.BuildDirectory)
+
+  - task: AzureCLI@2
+    displayName: ETCD Restore
+    inputs:
+      azureSubscription: ${{ parameters.azureServiceConnection }}
+      scriptType: 'bash'
+      scriptLocation: 'inlineScript'
+      inlineScript: |
+
+        echo "Grabbing OCP Password"
+
+        OCP_PASSWORD=`az keyvault secret show --name ${{ parameters.ocpPasswordPipelineSecret }} \
+          --vault-name ${{ parameters.pipelineKeyVaultName }} \
+          --subscription ${{ parameters.subscriptionId }} --query "value" -o tsv`
+
+
+        echo "Logging into Openshift Cluster"
+
+        oc login ${{ parameters.ocpServer }} \
+          -u kubeadmin -p $OCP_PASSWORD \
+          --insecure-skip-tls-verify=true
+
+
+        export DATESTRING=${{ parameters.targetRestorePoint }}
+
+        echo "Creating Datestamp [$DATESTRING]"
+
+
+        echo "Creating Connection String"
+
+        CONN_STRING=$(az storage account show-connection-string \
+                            --name ${{ parameters.storageAccount }} \
+                            --resource-group ${{ parameters.resourceGroup }} \
+                            --subscription ${{ parameters.subscriptionId }} \
+                            -o tsv)        
+
+
+        echo "Cleaning existing backups from [/host/tmp/backups]"
+
+        oc debug node/${{ parameters.ocpNodeName }} -- sh -c "rm -rf /host/tmp/assets/backups"
+
+
+        echo "Checking if Blob Exists"
+
+        FILES_UPLOADED=$(az storage blob list \
+                          --container-name etcd-backup \
+                          --connection-string ${CONN_STRING} \
+                          --prefix ${DATESTRING} \
+                          --query "length(@)" -o tsv)
+
+        EXIT_CODE=1
+
+        if [[ $FILES_UPLOADED -ge 2 ]];
+
+        then
+          EXIT_CODE=0
+          echo "Download ETCD Backups [$DATESTRING] from Azure Blob Storage to Node"
+
+          oc debug node/${{ parameters.ocpNodeName }} --image mcr.microsoft.com/azure-cli \
+            -- sh -c "mkdir -p /host/tmp/assets/backups && \
+            az storage blob download-batch \
+            --destination /host/tmp/assets/backups \
+            --source etcd-backup \
+            --pattern \"${DATESTRING}\"/* \
+            --connection-string \"${CONN_STRING}\""
+
+        else
+          echo "[ERROR] Blob Storage [$DATESTRING] Contains [$FILES_UPLOADED] file(s)"
+
+        fi
+
+
+        exit $EXIT_CODE

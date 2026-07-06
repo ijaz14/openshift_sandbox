@@ -1,0 +1,57 @@
+- name: Login to SP
+  shell: az login --service-principal --username {{ servicePrincipalId }} --password {{ servicePrincipalKey }} --tenant {{ tenant_id }}
+  no_log: true
+
+- name: create service principal in local .azure folder - required by openshift installer
+  shell: echo '{"subscriptionId":"{{ subscription_id }}","clientId":"{{ servicePrincipalId }}","clientSecret":"{{ servicePrincipalKey }}","tenantId":"{{ tenant_id }}"}' > ~/.azure/osServicePrincipal.json
+  no_log: true
+
+- name: Create Storage account and maintain containers for bootstrap ign and RHCOS image   
+  shell: az deployment group create -g {{ ocp_resource_group }} --subscription {{ subscription_id }} \
+          --template-file "{{role_path}}/files/arm_ocp_storage_account.json" \
+          --parameters baseName="{{ storage_sa }}" \
+          --parameters azureRegion="{{ azure_region }}" \
+          --parameters devopsSubnetId="{{ devopssubnet_id }}" \
+          --parameters masterSubnetId="{{ mastersubnet_id }}" \
+          --parameters workerSubnetId="{{ workersubnet_id }}"
+
+
+#- name: Create Private Endpoint
+#  shell: az deployment group create -g {{ ocp_resource_group }} \
+#          --template-file "{{role_path}}/files/arm_ocp_storage_account_private_link.json" \
+#          --parameters privateEndpointName="{{ storage_sa }}privateendpoint" \
+#          --parameters privateEndpointConnectionName="{{ storage_sa }}privateendpointconn" \
+#          --parameters resourceType="Microsoft.Storage/storageAccounts" \
+#          --parameters resourceName="{{ storage_account_id }}"\
+#          --parameters subnetName="{{ private_endpoints_subnet }}" \
+#          --parameters groupId="blob"
+
+- name: Get Output from the above deployment group
+  shell: az group deployment show \
+          --name arm_ocp_storage_account --subscription {{ subscription_id }}\
+          --resource-group {{ ocp_resource_group }} \
+          --query properties.outputs.accountKey.value 
+  register: account_key
+
+- debug:
+    msg: "{{ account_key.stdout }}"
+
+- name: Get VHD_URL
+  shell: curl -s https://raw.githubusercontent.com/openshift/installer/release-4.8/data/data/rhcos.json | jq -r .azure.url   
+  register: VHD_URL
+
+- name: Start Blob copy
+  shell: az storage blob copy start --account-name {{ storage_sa }} --account-key {{ account_key.stdout }} --destination-blob "rhcos.vhd" --destination-container vhd --source-uri {{ VHD_URL.stdout }}  --subscription {{ subscription_id }}
+
+- name: Wait for VHD upload to complete
+  shell: az storage blob show --container-name vhd --name "rhcos.vhd" --account-name {{ storage_sa }} --account-key {{ account_key.stdout }}  --subscription {{ subscription_id }} -o tsv --query properties.copy.status
+  register: task_result
+  until: task_result.stdout == "success"   
+  retries: 30
+  delay: 30
+
+- name: Upload bootstrap Ignition
+  shell: az storage blob upload --account-name {{ storage_sa }} --account-key {{ account_key.stdout }} -c "files" -f "{{ install_path }}/bootstrap.ign" -n "bootstrap.ign"  --subscription {{ subscription_id }}
+
+- name: Wait for 30 seconds for bootstrap ignition upload to complete
+  pause: seconds=30

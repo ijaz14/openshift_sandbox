@@ -1,0 +1,10 @@
+apiVersion: config.openshift.io/v1
+kind: DNS
+metadata:
+  creationTimestamp: null
+  name: cluster
+spec:
+  baseDomain: {{ base_domain }}
+  privateZone:
+    id: "{{ private_dns_resourceid }}"
+status: {}

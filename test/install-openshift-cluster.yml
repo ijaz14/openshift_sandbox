@@ -1,0 +1,10 @@
+---
+- hosts: localhost
+  connection: local
+  become: true
+  roles:
+    - role: initialise
+    - role: storage-account-v2
+    - role: managed-identity
+    - role: control-plane
+    - role: workers

@@ -1,0 +1,36 @@
+- name: Create Managed Identity
+  shell: az deployment group create -g {{ ocp_resource_group }} --subscription {{ subscription_id }} \
+          --template-file "{{role_path}}/files/arm_ocp_managed_identity.json" \
+          --parameters baseName="{{ managedidentity_name }}" \
+          --parameters azureRegion="{{ azure_region }}"
+  
+- name: Get Output from the above deployment group
+  shell: az group deployment show \
+          --name arm_ocp_managed_identity --subscription {{ subscription_id }} \
+          --resource-group {{ ocp_resource_group }} \
+          --query properties.outputs.principalId.value 
+  register: principalId
+
+- debug:
+    msg: "{{ principalId.stdout }}"
+
+- name: Get Openshift Resource Group ID
+  shell: az group show -g {{ ocp_resource_group }} --subscription {{ subscription_id }} --query id --out tsv
+  register: ocp_rg_id
+
+- name: Assign the Contributor role to the identity
+  shell: az role assignment create --assignee-object-id {{ principalId.stdout }} --assignee-principal-type ServicePrincipal --role 'Contributor' --scope "{{ ocp_rg_id.stdout }}" --subscription {{ subscription_id }}
+  
+- name: Get NETWORK Resource Group ID
+  shell: az group show -g {{ vnet_rg }} --subscription {{ subscription_id }} --query id --out tsv 
+  register: vnet_rg_id
+
+- name: Assign the Contributor role to the identity
+  shell: az role assignment create --assignee-object-id "{{ principalId.stdout }}" --assignee-principal-type ServicePrincipal --role 'Network Contributor' --scope "{{ vnet_rg_id.stdout }}" --subscription {{ subscription_id }}
+
+- name: Get SECOPS Resource Group ID
+  shell: az group show -g {{ sa_pv_kv_rg }} --subscription {{ subscription_id }} --query id --out tsv
+  register: secops_rg_id
+
+- name: Assign the User Access Admin role to the identity
+  shell: az role assignment create --assignee-object-id "{{ principalId.stdout }}" --assignee-principal-type ServicePrincipal --subscription {{ subscription_id }} --role 'User Access Administrator' --scope "{{ secops_rg_id.stdout }}"

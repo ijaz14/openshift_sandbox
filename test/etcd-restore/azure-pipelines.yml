@@ -1,0 +1,106 @@
+name: etcd-restore-$(Build.BuildId)
+
+parameters:
+# Input
+  - name: targetRestorePoint
+    displayName: Target Restore Point (yyyy-MM-dd)
+    type: string
+
+trigger: none
+
+stages:
+  - stage: ETCDRestoreNPD_DC1
+    displayName: ETCD Restore (NPD DC1)
+    dependsOn: []
+    jobs:
+    - deployment: DeployToNPD_DC1
+      displayName: Deploy to NPD DC1
+      pool: pool-adha-hgw-npd-dc1-01-devops-agents
+      environment: platform-npd
+      strategy:
+        runOnce:
+          deploy:
+            steps:
+              - template: templates/etcd-restore.yml
+                parameters:
+                  azureServiceConnection: sc-npd-devops-azure-hgw-infra
+                  ocpNodeName: vm-adha-hgw-npd-dc1-1-ocp-master
+                  ocpPasswordPipelineSecret: pipeline-openshift-kubeadmin
+                  ocpServer: https://api.ocp.hgw.npd.dc1.adha.internal:6443/
+                  pipelineKeyVaultName: kvadhahgwnpddc101ocpplt
+                  resourceGroup: rg-adha-hgw-npd-dc1-01-ocp-plat
+                  storageAccount: stadhahgwnpddc101ocppv
+                  subscriptionId: 46d8c121-21fd-491d-991a-4c3537c77dbe
+                  targetRestorePoint: ${{ parameters.targetRestorePoint }}
+
+  - stage: ETCDRestoreNPD_DC2
+    displayName: ETCD Restore (NPD DC2)
+    dependsOn: []
+    jobs:
+    - deployment: DeployToNPD_DC2
+      displayName: Deploy to NPD DC2
+      pool: pool-adha-hgw-npd-dc2-01-devops-agents
+      environment: platform-npd
+      strategy:
+        runOnce:
+          deploy:
+            steps:
+              - template: templates/etcd-restore.yml
+                parameters:
+                  azureServiceConnection: sc-npd-devops-azure-hgw-infra
+                  ocpNodeName: vm-adha-hgw-npd-dc2-1-ocp-master
+                  ocpPasswordPipelineSecret: pipeline-openshift-kubeadmin
+                  ocpServer: https://api.ocp.hgw.npd.dc2.adha.internal:6443/
+                  pipelineKeyVaultName: kvadhahgwnpddc201ocpplt
+                  resourceGroup: rg-adha-hgw-npd-dc2-01-ocp-plat
+                  storageAccount: stadhahgwnpddc201ocppv
+                  subscriptionId: 46d8c121-21fd-491d-991a-4c3537c77dbe
+                  targetRestorePoint: ${{ parameters.targetRestorePoint }}
+
+  - stage: ETCDRestorePRD_DC1
+    displayName: ETCD Restore (PRD DC1)
+    dependsOn: []
+    jobs:
+    - deployment: DeployToPRD_DC1
+      displayName: Deploy to PRD DC1
+      pool: pool-adha-hgw-prd-dc1-01-devops-agents
+      environment: platform-prd
+      strategy:
+        runOnce:
+          deploy:
+            steps:
+              - template: templates/etcd-restore.yml
+                parameters:
+                  azureServiceConnection: sc-prd-devops-azure-hgw-infra
+                  ocpNodeName: vm-adha-hgw-prd-dc1-1-ocp-master
+                  ocpPasswordPipelineSecret: pipeline-openshift-kubeadmin
+                  ocpServer: https://api.ocp.hgw.prd.dc1.adha.internal:6443/
+                  pipelineKeyVaultName: kvadhahgwprddc101ocpplt
+                  resourceGroup: rg-adha-hgw-prd-dc1-01-ocp-plat
+                  storageAccount: stadhahgwprddc101ocppv
+                  subscriptionId: dd37907b-981a-494c-96c5-648d6c3262c7
+                  targetRestorePoint: ${{ parameters.targetRestorePoint }}
+
+  - stage: ETCDRestorePRD_DC2
+    displayName: ETCD Restore (PRD DC2)
+    dependsOn: []
+    jobs:
+    - deployment: DeployToPRD_DC1
+      displayName: Deploy to PRD DC1
+      pool: pool-adha-hgw-prd-dc2-01-devops-agents
+      environment: platform-prd
+      strategy:
+        runOnce:
+          deploy:
+            steps:
+              - template: templates/etcd-restore.yml
+                parameters:
+                  azureServiceConnection: sc-prd-devops-azure-hgw-infra
+                  ocpNodeName: vm-adha-hgw-prd-dc2-1-ocp-master
+                  ocpPasswordPipelineSecret: pipeline-openshift-kubeadmin
+                  ocpServer: https://api.ocp.hgw.prd.dc2.adha.internal:6443/
+                  pipelineKeyVaultName: kvadhahgwprddc201ocpplt
+                  resourceGroup: rg-adha-hgw-prd-dc2-01-ocp-plat
+                  storageAccount: stadhahgwprddc201ocppv
+                  subscriptionId: dd37907b-981a-494c-96c5-648d6c3262c7
+                  targetRestorePoint: ${{ parameters.targetRestorePoint }}

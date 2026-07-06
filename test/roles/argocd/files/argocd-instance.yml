@@ -1,0 +1,185 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ArgoCD
+metadata:
+  name: openshift-gitops
+  namespace: openshift-gitops
+spec:
+  server:
+    autoscale:
+      enabled: false
+    grpc:
+      ingress:
+        enabled: false
+    ingress:
+      enabled: false
+    resources:
+      limits:
+        cpu: 500m
+        memory: 256Mi
+      requests:
+        cpu: 125m
+        memory: 128Mi
+    insecure: true
+    route:
+      enabled: true
+      tls:
+        insecureEdgeTerminationPolicy: Redirect
+        termination: edge
+    service:
+      type: ''
+  grafana:
+    enabled: false
+    ingress:
+      enabled: false
+    route:
+      enabled: false
+  prometheus:
+    enabled: false
+    ingress:
+      enabled: false
+    route:
+      enabled: false
+  initialSSHKnownHosts: {}
+  rbac:
+    defaultPolicy: ''
+    policy: |
+      g, system:cluster-admins, role:admin
+      g, ADHA-NPD-OpenShift-Admin, role:admin
+      g, ADHA-NPD-OpenShift-Admin-ReadOnly, role:admin
+      g, ADHA-NPD-OpenShift-Developer, role:admin
+    scopes: '[groups]'
+  extraConfig:
+    repositories: >
+      - url:
+      "https://dhapi-platform@dev.azure.com/dhapi-platform/APIGW-Platform/_git/adha-platform-ocp-gitops"
+        passwordSecret:
+          name: argocd-devops-access
+          key: pat
+        usernameSecret:
+          name: argocd-devops-access
+          key: username
+      - url:
+      "https://dhapi-platform@dev.azure.com/dhapi-platform/APIGW-Platform/_git/adha-integration-app-gitops"
+        passwordSecret:
+          name: argocd-devops-access
+          key: pat
+        usernameSecret:
+          name: argocd-devops-access
+          key: username
+    resource.customizations.actions.external-secrets.io_ExternalSecret: |
+      discovery.lua: |
+        actions = {}
+        actions["force-sync"] = {["disabled"] = false}
+
+        return actions
+      definitions:
+      - name: force-sync
+        action.lua: |
+          local os = require 'os'
+          obj.metadata.annotations["force-sync"] = "" .. os.time()
+          return obj
+    resource.customizations.health.apps.3scale.net_APIManager: |
+      hsHealthy = {}
+      hsHealthy.status = "Healthy"
+      hsHealthy.message = "All deployments complete"
+
+      hsProgressing = {}
+      hsProgressing.status = "Progressing"
+      hsProgressing.message = "Waiting for deployments"
+
+      if obj.status ~= nil then
+        if obj.status.deployments ~= nil then
+          if obj.status.deployments.ready == nil then
+            return hsProgressing
+          end
+          if obj.status.deployments.starting ~= nil then
+            return hsProgressing
+          end
+          if obj.status.deployments.stopped ~= nil then
+            return hsProgressing
+          end
+
+          return hsHealthy
+        end
+      end
+
+      return hsProgressing
+    resource.customizations.health.operators.coreos.com_Subscription: |
+      health_status = {}
+      if obj.status ~= nil then
+        if obj.status.conditions ~= nil then
+          numDegraded = 0
+          numPending = 0
+          msg = ""
+          for i, condition in pairs(obj.status.conditions) do
+            msg = msg .. i .. ": " .. condition.type .. " | " .. condition.status .. "\n"
+            if (condition.type == "InstallPlanMissing" and condition.reason ~= "ReferencedInstallPlanNotFound") then
+              numDegraded = numDegraded + 1
+            elseif (condition.type == "CatalogSourcesUnhealthy" or condition.type == "InstallPlanFailed" or condition.type == "ResolutionFailed") and condition.status == "True" then
+              numDegraded = numDegraded + 1
+          end
+        end
+          if numDegraded == 0 and numPending == 0 then
+            health_status.status = "Healthy"
+            health_status.message = msg
+            return health_status
+          else
+            health_status.status = "Degraded"
+            health_status.message = msg
+            return health_status
+          end
+        end
+      end
+      health_status.status = "Progressing"
+      health_status.message = "An install plan for a subscription is pending installation"
+      return health_status
+    resource.customizations.ignoreDifferences.apps.openshift.io_DeploymentConfig: >
+      jqPathExpressions:
+        - '.spec.template.spec.containers[].env[]|select(.name|startswith("STAKATER_"))'
+  repo:
+    env:
+      - name: ARGOCD_EXEC_TIMEOUT
+        value: 20m
+    resources:
+      limits:
+        cpu: '1'
+        memory: 1Gi
+      requests:
+        cpu: 250m
+        memory: 256Mi
+  dex:
+    openShiftOAuth: true
+    resources:
+      limits:
+        cpu: 500m
+        memory: 256Mi
+      requests:
+        cpu: 250m
+        memory: 128Mi
+  ha:
+    enabled: false
+    resources:
+      limits:
+        cpu: 500m
+        memory: 256Mi
+      requests:
+        cpu: 250m
+        memory: 128Mi
+  tls:
+    ca: {}
+  redis:
+    resources:
+      limits:
+        cpu: 500m
+        memory: 1Gi
+      requests:
+        cpu: 250m
+        memory: 128Mi
+  controller:
+    resources:
+      limits:
+        cpu: '3'
+        memory: 4500Mi
+      requests:
+        cpu: '2'
+        memory: 2500Mi

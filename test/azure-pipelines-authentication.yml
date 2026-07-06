@@ -1,0 +1,69 @@
+name: test-agent-pool
+
+trigger: none
+
+stages:
+  - stage: NpdDC1Openshift
+    displayName: NPD DC1 Australia Central Openshift
+    pool: pool-adha-hgw-npd-dc1-01-devops-agents
+    jobs:
+    - job: RunCLICommands
+      timeoutInMinutes: 90
+      steps:
+      - task: AzureCLI@2
+        displayName: "Set up openid to openshift cluster"  # friendly name displayed in the UI
+        name: setup_openid_ocp
+        inputs:
+          azureSubscription: 'sc-npd-devops-azure-hgw-infra'
+          addSpnToEnvironment: true
+          scriptType: 'bash'
+          scriptLocation: 'inlineScript'
+          inlineScript: 'ansible-playbook -i ./environments/npd-dc1 setup-authentication.yml -e "servicePrincipalId=$servicePrincipalId servicePrincipalKey=$servicePrincipalKey"'
+  - stage: NpdDC2Openshift
+    displayName: NPD DC2 Australia Central Openshift
+    pool: pool-adha-hgw-npd-dc2-01-devops-agents
+    jobs:
+    - job: RunCLICommands
+      timeoutInMinutes: 90
+      steps:
+      - task: AzureCLI@2
+        displayName: "Set up openid to openshift cluster"  # friendly name displayed in the UI
+        name: setup_openid_ocp
+        inputs:
+          azureSubscription: 'sc-npd-devops-azure-hgw-infra'
+          addSpnToEnvironment: true
+          scriptType: 'bash'
+          scriptLocation: 'inlineScript'
+          inlineScript: 'ansible-playbook -i ./environments/npd-dc2 setup-authentication.yml -e "servicePrincipalId=$servicePrincipalId servicePrincipalKey=$servicePrincipalKey"'
+  - stage: PrdOpenshiftDC1
+    displayName: PROD DC1 Australia Central Openshift
+    pool: pool-adha-hgw-prd-dc1-01-devops-agents
+    jobs:
+    - job: RunCLICommands
+      timeoutInMinutes: 90
+      steps:
+      - task: AzureCLI@2
+        displayName: "Set up openid to openshift cluster"  # friendly name displayed in the UI
+        name: setup_openid_ocp
+        inputs:
+          azureSubscription: 'sc-prd-devops-azure-hgw-infra'
+          addSpnToEnvironment: true
+          scriptType: 'bash'
+          scriptLocation: 'inlineScript'
+          inlineScript: 'ansible-playbook -i ./environments/prd-dc1 setup-authentication.yml -e "servicePrincipalId=$servicePrincipalId servicePrincipalKey=$servicePrincipalKey"'
+  - stage: PrdOpenshiftDC2
+    displayName: PROD DC2 Australia Central Openshift
+    pool: pool-adha-hgw-prd-dc2-01-devops-agents
+    jobs:
+    - job: RunCLICommands
+      timeoutInMinutes: 90
+      steps:
+      - task: AzureCLI@2
+        displayName: "Set up openid to openshift cluster" # friendly name displayed in the UI
+        name: setup_openid_ocp
+        inputs:
+          azureSubscription: 'sc-prd-devops-azure-hgw-infra'
+          addSpnToEnvironment: true
+          scriptType: 'bash'
+          scriptLocation: 'inlineScript'
+          inlineScript: 'ansible-playbook -i ./environments/prd-dc2 setup-authentication.yml -e "servicePrincipalId=$servicePrincipalId servicePrincipalKey=$servicePrincipalKey"'

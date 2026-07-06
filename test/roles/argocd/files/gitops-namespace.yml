@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: openshift-gitops
+  annotations:
+    openshift.io/display-name: ""
+    openshift.io/description: "Red Hat GitOps (Argo CD)"
+    node-role.kubernetes.io/worker: ''
+  labels:
+    digitalhealth.gov.au/environment: npd
+    digitalhealth.gov.au/security-zone: private
+    digitalhealth.gov.au/location: australia-central-dc1
+    digitalhealth.gov.au/project: openshift-gitops
+spec:
+  finalizers:
+    - kubernetes

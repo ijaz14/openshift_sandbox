@@ -1,0 +1,71 @@
+name: configure-deploy-ocp-pv-storage
+trigger: none
+
+stages:
+  - stage: NpdOcpPvDesDC1
+    displayName: NPD DC1 OCP PV SA and DES
+    pool: pool-adha-hgw-npd-dc1-01-devops-agents
+    jobs:
+    - job: RunCLICommands
+      timeoutInMinutes: 90
+      steps:
+      - task: AzureCLI@2
+        displayName: Configure OpenShift PV  # friendly name displayed in the UI
+        name: setup_sa_ocp_pv
+        inputs:
+          azureSubscription: 'sc-npd-devops-azure-hgw-infra'
+          addSpnToEnvironment: true
+          scriptType: 'bash'
+          scriptLocation: 'inlineScript'
+          inlineScript: 'ansible-playbook -i ./environments/npd-dc1 setup-ocp-azure-files-pv.yml -e "servicePrincipalId=$servicePrincipalId servicePrincipalKey=$servicePrincipalKey"'
+
+  - stage: NpdOcpPvDesDC2
+    displayName: NPD DC2 OCP PV SA and DES
+    pool: pool-adha-hgw-npd-dc2-01-devops-agents
+    jobs:
+    - job: RunCLICommands
+      timeoutInMinutes: 90
+      steps:
+      - task: AzureCLI@2
+        displayName: Configure OpenShift PV  # friendly name displayed in the UI
+        name: setup_sa_ocp_pv
+        inputs:
+          azureSubscription: 'sc-npd-devops-azure-hgw-infra'
+          addSpnToEnvironment: true
+          scriptType: 'bash'
+          scriptLocation: 'inlineScript'
+          inlineScript: 'ansible-playbook -i ./environments/npd-dc2 setup-ocp-azure-files-pv.yml -e "servicePrincipalId=$servicePrincipalId servicePrincipalKey=$servicePrincipalKey"'
+
+  - stage: PrdOcpPvDesDC1
+    displayName: PRD DC1 OCP PV SA and DES
+    pool: pool-adha-hgw-prd-dc1-01-devops-agents
+    jobs:
+    - job: RunCLICommands
+      timeoutInMinutes: 90
+      steps:
+      - task: AzureCLI@2
+        displayName: Configure OpenShift PV  # friendly name displayed in the UI
+        name: setup_sa_ocp_pv
+        inputs:
+          azureSubscription: 'sc-prd-devops-azure-hgw-infra'
+          addSpnToEnvironment: true
+          scriptType: 'bash'
+          scriptLocation: 'inlineScript'
+          inlineScript: 'ansible-playbook -i ./environments/prd-dc1 setup-ocp-azure-files-pv.yml -e "servicePrincipalId=$servicePrincipalId servicePrincipalKey=$servicePrincipalKey"'
+
+  - stage: PrdOcpPvDesDC2
+    displayName: PRD DC2 OCP PV SA and DES
+    pool: pool-adha-hgw-prd-dc2-01-devops-agents
+    jobs:
+    - job: RunCLICommands
+      timeoutInMinutes: 90
+      steps:
+      - task: AzureCLI@2
+        displayName: Configure OpenShift PV  # friendly name displayed in the UI
+        name: setup_sa_ocp_pv
+        inputs:
+          azureSubscription: 'sc-prd-devops-azure-hgw-infra'
+          addSpnToEnvironment: true
+          scriptType: 'bash'
+          scriptLocation: 'inlineScript'
+          inlineScript: 'ansible-playbook -i ./environments/prd-dc2 setup-ocp-azure-files-pv.yml -e "servicePrincipalId=$servicePrincipalId servicePrincipalKey=$servicePrincipalKey"'

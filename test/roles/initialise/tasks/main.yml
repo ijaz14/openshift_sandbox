@@ -1,0 +1,88 @@
+- name: install jq
+  apt:
+   name: jq
+   force: yes
+
+- name: Login to SP
+  shell: az login --service-principal --username {{ servicePrincipalId }} --password {{ servicePrincipalKey }} --tenant {{ tenant_id }}
+  no_log: true
+
+- name: create service principal in local .azure folder - required by openshift installer
+  shell: echo '{"subscriptionId":"{{ subscription_id }}","clientId":"{{ servicePrincipalId }}","clientSecret":"{{ servicePrincipalKey }}","tenantId":"{{ tenant_id }}"}' > ~/.azure/osServicePrincipal.json
+  no_log: true
+  
+- name: Get Pull secret from keyvault
+  shell: az keyvault secret show --name "pipeline-openshift-pullsecret" --vault-name "{{ keyvault_name_secrets }}" --query "value"
+  register: pull_secret
+
+- name: Cleanup existing folders
+  file:
+    state: absent
+    path: ./config/install
+
+- name: Create config folder
+  file:
+    state: directory
+    path: ./config/install
+    mode: '0775'
+
+- name: Download openshift installer
+  get_url: 
+    url: https://mirror.openshift.com/pub/openshift-v4/clients/ocp/{{ cluster_version_pin }}/openshift-install-linux.tar.gz
+    dest: ./config/openshift-install-linux.tar.gz
+    force: True 
+    mode: '0755'
+
+- name: Untar the file
+  shell: tar -xvf ./config/openshift-install-linux.tar.gz -C ./config
+
+- name: Delete the tar file
+  file:
+    state: absent
+    path: ./config/openshift-install-linux.tar.gz
+
+- name: Copy install-config to config folder and populate configurations
+  # Configure the template module to use dynamic values from the loop
+  template:
+    src: '{{ item.src }}'
+    dest: '{{ item.dest }}'
+  # Each item has a 'src' and a 'dest'
+  loop:
+    - { src: 'templates/install-config.yaml', dest: '{{install_path}}/install-config.yaml' }
+
+- name: Cat install configs
+  shell: "cat {{install_path}}/install-config.yaml"
+  register: installconfig
+
+- debug:
+    msg: "{{ installconfig.stdout }}"
+
+- name: Create Manifests from the openshift clusrter
+  shell: "./config/openshift-install create manifests --dir={{ install_path }}"
+
+- debug:
+    msg: "cat {{install_path}}/install-config.yaml"
+
+- name: Set INFRA_ID
+  shell: grep infrastructureName {{ install_path }}/manifests/cluster-infrastructure-02-config.yml | awk -F":" '{gsub (" ", "", $0); print $2}'
+  register: INFRA_ID
+
+- name: Copy dns, ingresscontroller and network configurations to manifests prior to creating ignition files
+  # Configure the template module to use dynamic values from the loop
+  template:
+    src: '{{ item.src }}'
+    dest: '{{ item.dest }}'
+  # Each item has a 'src' and a 'dest'
+  loop:
+    - { src: 'templates/cluster-dns-02-config.yml', dest: '{{ install_path }}/manifests/cluster-dns-02-config.yml' }
+    - { src: 'templates/cluster-ingress-default-ingresscontroller.yaml', dest: '{{ install_path }}/manifests/cluster-ingress-default-ingresscontroller.yaml' }
+    - { src: 'templates/cluster-network-03-config.yml', dest: '{{ install_path }}/manifests/cluster-network-03-config.yml' }
+
+- name: Delete Machine configs Masters
+  shell: rm -f {{ install_path }}/openshift/99_openshift-cluster-api_master-machines*.yaml
+
+- name: Delete Machine configs Workers
+  shell: rm -f {{ install_path }}/openshift/99_openshift-cluster-api_worker-machineset*.yaml
+
+- name: Create Ignition Configs
+  shell: ./config/openshift-install create ignition-configs --dir={{ install_path }}

@@ -1,0 +1,51 @@
+name: openshift-deployment-poc
+
+trigger: none
+
+stages:
+  - stage: PocOpenshiftCluster
+    displayName: POC OpenShift Cluster (3 Masters + 1 Worker)
+    pool: pool-adha-hgw-poc-01-devops-agents
+    jobs:
+    - job: RunCLICommands
+      timeoutInMinutes: 180
+      steps:
+      - task: AzureCLI@2
+        displayName: Setup OpenShift cluster for POC
+        inputs:
+          azureSubscription: 'sc-poc-devops-azure-hgw-infra'
+          addSpnToEnvironment: true
+          scriptType: 'bash'
+          scriptLocation: 'inlineScript'
+          inlineScript: |
+            ansible-playbook -i ./environments/poc install-openshift-cluster.yml \
+              -e "servicePrincipalId=$servicePrincipalId" \
+              -e "servicePrincipalKey=$servicePrincipalKey" \
+              -v
+
+
+#################### 
+
+Then run it in Azure DevOps Pipelines.
+
+ansible-playbook -i ./environments/poc install-openshift-cluster.yml \
+  -e "servicePrincipalId=<YOUR_SP_ID>" \
+  -e "servicePrincipalKey=<YOUR_SP_KEY>" \
+  -v
+
+
+####################### 
+
+
+All these pipelines are ready to use after deployment:
+
+Pipeline					Purpose
+azure-pipelines-ose-setup.yml		Create cluster
+azure-pipelines-replace-master-setup.yml	Replace failed masters
+azure-pipelines-authentication.yml	Azure AD setup
+azure-pipelines-ingress-setup.yml	Ingress certs
+azure-pipelines-etcd-encryption.yml	Enable encryption
+azure-pipelines-ocp-pv-sa.yml		Persistent volumes
+azure-pipelines-argocd-setup.yml	GitOps setup
+
+

@@ -1,0 +1,90 @@
+- name: Login to SP
+  shell: az login --service-principal --username {{ servicePrincipalId }} --password {{ servicePrincipalKey }} --tenant {{ tenant_id }}
+  no_log: true
+
+- name: Get Pull secret from keyvault
+  shell: az keyvault secret show --name "pipeline-openshift-kubeconfig" --vault-name "{{ keyvault_name_secrets }}" --query "value"
+  register: kubeadmin_config
+  no_log: true
+
+- name: Create kubeconfig folder
+  shell: mkdir -p ~/.kube
+
+- name: create kubeconfig file
+  shell: echo "{{ kubeadmin_config.stdout }}" > ~/.kube/kubeconfig
+  no_log: true
+
+- name: create kubeconfig file
+  shell: base64 -d ~/.kube/kubeconfig > ~/.kube/config
+  no_log: true
+
+- name: Download the certificate from the keyvault
+  shell: az keyvault certificate download --id {{ ingress_cert_url }} --file certificate.pem 
+
+- name: Download the secret from the keyvault
+  shell: az keyvault secret download --id {{ ingress_cert_secret_url }} --file certificatekey.pem
+
+- name: extract private key
+  shell: openssl pkey -inform PEM -outform PEM -in certificatekey.pem -out privatekey.pem
+
+#- name: Download the secret from the keyvault
+#  shell: az keyvault secret download --id {{ ingress_cert_secret_url }} --file privatekey.pem
+
+#- name: cat
+#  shell: cat tempcertificatekey.pfx
+#  register: test
+
+#- debug:
+#    msg: "{{ test.stdout }}"
+
+#- name: convert base64 file
+#  shell: base64 -d tempcertificatekey.pfx >> certificatekey.pfx
+
+#- name: convert base64 decode file
+#  shell: "openssl pkcs12 -in certificatekey.pfx -password pass: -nocerts -nodes  | openssl pkcs8 -nocrypt -out privatekey.pem"
+
+- name: create certificate chain
+  shell: cat certificate.pem {{role_path}}/files/{{ cacert_name }} > certificatechain.pem
+
+- name: Create certificate secret
+  shell: oc create secret tls openshift-ingress-cert --cert=certificatechain.pem  --key=privatekey.pem -n openshift-ingress --dry-run -o yaml | oc apply -f - 
+
+- name: create custom ca bundle
+  shell: oc create configmap custom-ca --from-file=ca-bundle.crt={{role_path}}/files/{{ cacert_name }} -n openshift-config --dry-run -o yaml | oc apply -f -
+  
+- name: apply custom ca
+  shell: oc patch proxy/cluster --type=merge --patch='{"spec":{"trustedCA":{"name":"custom-ca"}}}'
+
+- name: update ingress operator to use cert
+  shell: oc patch ingresscontroller.operator default --type=merge -p '{"spec":{"defaultCertificate":{"name":"openshift-ingress-cert"}}}' -n openshift-ingress-operator
+
+#- name: Download the certificate from the keyvault - api
+#  shell: az keyvault certificate download --id {{ api_cert_url }} --file apicertificate.pem 
+
+#- name: Download the secret from the keyvault - api
+#  shell: az keyvault secret download --id {{ api_cert_secret_url }} --file apitempcertificatekey.pfx
+
+#- name: extract private key
+#  shell: openssl pkey -inform PEM -outform PEM -in apitempcertificatekey.pfx -out apiprivatekey.pem
+
+#- name: cat file
+#  shell: cat apitempcertificatekey.pfx
+#  register: filecontents
+
+#- debug:
+#    msg: "{{ filecontents.stdout }}"
+
+#- name: convert base64 file - api
+#  shell: base64 -d apitempcertificatekey.pfx >> apicertificatekey.pfx
+
+#- name: convert base64 decode file - api
+#  shell: "openssl pkcs12 -in apicertificatekey.pfx -password pass: -nocerts -nodes  | openssl pkcs8 -nocrypt -out apiprivatekey.pem"
+
+#- name: create certificate chain - api
+#  shell: cat apicertificate.pem {{role_path}}/files/cacert.pem > apicertificatechain.pem
+
+#- name: create secret in openshift config for api server - api
+#  shell: oc create secret tls openshift-api-cert --cert=apicertificatechain.pem  --key=apiprivatekey.pem -n openshift-config
+  
+#- name: create secret in openshift config for api server
+#  shell: "oc patch apiserver cluster --type=merge -p '{\"spec\":{\"servingCerts\": {\"namedCertificates\": [{\"names\": [\"api.{{ private_dns }}\"], \"servingCertificate\": {\"name\": \"openshift-api-cert\"}}]}}}'"

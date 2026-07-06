@@ -1,0 +1,29 @@
+{
+    "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+    "contentVersion": "1.0.0.0",
+    "parameters": {
+        "baseName": {
+            "type": "String"
+        },
+        "azureRegion": {
+            "type": "String"
+        }
+    },
+    "variables": {
+        "baseName": "[parameters('baseName')]"
+    },
+    "resources": [
+        {
+            "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+            "apiVersion": "2018-11-30",
+            "name": "[parameters('baseName')]",
+            "location": "[parameters('azureRegion')]"
+        }
+    ],
+    "outputs": {
+        "principalId": {
+          "type": "string",
+          "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('baseName')), '2018-11-30').principalId]"
+        }
+    }
+}

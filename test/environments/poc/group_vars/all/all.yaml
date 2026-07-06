@@ -1,0 +1,75 @@
+---
+# Azure Account configurations
+tenant_id: 9ca86b59-ff12-402f-b44f-5532e5914c73
+azure_region: australiaeast
+subscription_id: cb00b36e-0b30-42cb-9702-3d22ebb7c0ae
+
+# General configurations
+cluster_name: adha-hgw-lab-dc1
+cluster_version_pin: 4.18.26
+base_resource_name: adha-hgw-lab-dc1
+install_path: ./config/install
+kubeconfig_path: ./config/install/auth/kubeconfig
+# ocp_resource_group: rg-adha-hgw-npd-dc1-01-ocp-plat
+managedidentity_name: uai-adha-hgw-npd-dc1-1-ocp-infra
+credentials_mode: Passthrough
+
+# DNS specific configurations
+base_domain: delhealthlab.com
+base_domain_rg: upi-ocp-basedomain-rg 
+private_dns: adha-hgw-lab-dc1.delhealthlab.com
+private_dns_resourceid: /subscriptions/cb00b36e-0b30-42cb-9702-3d22ebb7c0ae/resourceGroups/ocplab-network-rg/providers/Microsoft.Network/privateDnsZones/adha-hgw-lab-dc1.delhealthlab.com
+
+devopssubnet_id: "/subscriptions/46d8c121-21fd-491d-991a-4c3537c77dbe/resourceGroups/rg-adha-hgw-npd-dc1-01-net-plat/providers/Microsoft.Network/virtualNetworks/vnet-adha-hgw-npd-dc1-01-plat/subnets/DevOpsAgentSubnet"
+mastersubnet_id: "/subscriptions/46d8c121-21fd-491d-991a-4c3537c77dbe/resourceGroups/rg-adha-hgw-npd-dc1-01-net-plat/providers/Microsoft.Network/virtualNetworks/vnet-adha-hgw-npd-dc1-01-plat/subnets/OcpMaster01Subnet"
+workersubnet_id: "/subscriptions/46d8c121-21fd-491d-991a-4c3537c77dbe/resourceGroups/rg-adha-hgw-npd-dc1-01-net-plat/providers/Microsoft.Network/virtualNetworks/vnet-adha-hgw-npd-dc1-01-plat/subnets/OcpWorker01Subnet"
+
+# Network configurations
+vnet_rg: ocplab-network-rg
+vnet_name: ocplab-network-vnet
+cluster_network_cidr: 12.126.0.0/14
+machine_network_cidr: 10.16.0.0/16
+service_network: 172.60.0.0/16
+
+# Storage configuration
+storage_sa: adhahgwlabdc1straccnt
+
+# Master VM Disk configurations
+master_subnet: ocplab-network-master-subnet
+master_compute_type: Standard_D8s_v3
+master_hyperthreading: Enabled
+master_replicas: 3
+
+# Worker VM Disk configurations
+worker_subnet: ocplab-network-worker-subnet
+worker_compute_type: Standard_D8s_v3
+worker_hyperthreading: Enabled
+worker_replicas: 1
+
+private_endpoints_subnet: ocplab-network-master-subnet
+
+# Encryption
+disk_encryption_resourceid: /subscriptions/cb00b36e-0b30-42cb-9702-3d22ebb7c0ae/resourceGroups/rg-adha-hgw-npd-dc1-01-keyvault-plat/providers/Microsoft.Compute/diskEncryptionSets/des-adha-hgw-lab-dc1-01
+kv_rg: rg-adha-hgw-npd-dc1-01-keyvault-plat
+keyvault_name: kvadhahgwlabdc101cmk
+keyvault_name_secrets: kvadhahgwlabdc101cmk
+
+# Keys
+ssh_key: "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDCZUbuEymk8pwaXkGbNaPMswq+JbAUNlxiaAnPX3CJJ8pyQquucgLw7ZBLTNUJs9o43lVJpIuv+ckxg4P9898H5pHA4bvnVn/1vWswIpmKufKoZuOOXw3eHs21qSpjL/7UuRTX1ct9Z94wYFmU9J0ghUzTZp829DMnqrZEgZZXax5KPI0hBDpx6lVUDTsP9X2g/gMc0WuyvpLlLehHx0G0AigxuYcu9sMNfTKl7ydC2nNdyRcn24fmLZlQTjTeDSIO1n1+7vPVGXhZXwtQtH4JSEew831j3dTFW0j2Itd7fy29zTDyaqCt97YKF8z+FAqN9SPyFhXtBmLun4D8Vl0xXl10RnO1gpK02YKXyW+UDbFDstRObd1YLCxyCAai8oCItw3jrCeAzr4cvNKQmM+YG2DFYNdqm1k2L0HnDxegOuQt0hORsRpKCaBQ0UYs7c3sXYZBSeviaEOt0qiWN/U99ONZ81YJqfrfRS9e5WT7e81KQmSiCrusifyI7cjPM18= hvardhan@AU-C02XG38HJHD2"
+
+
+## Added for OCP PV Storage Account + Encryption
+# sa_encryption_kv_uri: https://kvadhahgwlabdc101cmk.vault.azure.net/
+# sa_encryption_key_name: kvadhahgwlabdc101cmkkey
+# sa_encryption_kv_name: kvadhahgwlabdc101cmk
+
+sa_encryption_kv_uri: https://seantestkvhgwpoc.vault.azure.net/
+sa_encryption_key_name: seantestkvhgwpoc
+sa_encryption_kv_name: sacmk
+
+mastersubnet_id: "/subscriptions/cb00b36e-0b30-42cb-9702-3d22ebb7c0ae/resourceGroups/openshift-cluster-lab-54mld-rg/providers/Microsoft.Network/virtualNetworks/openshift-cluster-lab-54mld-vnet/subnets/openshift-cluster-lab-54mld-master-subnet"
+workersubnet_id: "/subscriptions/cb00b36e-0b30-42cb-9702-3d22ebb7c0ae/resourceGroups/openshift-cluster-lab-54mld-rg/providers/Microsoft.Network/virtualNetworks/openshift-cluster-lab-54mld-vnet/subnets/openshift-cluster-lab-54mld-worker-subnet"
+sa_pv_name: adhapoctraccntanstest
+sa_pv_kv_rg: rg-adha-hgw-npd-dc1-01-keyvault-plat
+ocp_resource_group: openshift-cluster-lab-54mld-rg
+workers_machine_pattern: "vm-adha-hgw-lab-dc1-1-ocp-worker*"

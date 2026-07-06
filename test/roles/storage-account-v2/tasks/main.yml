@@ -1,0 +1,99 @@
+- name: Login to SP
+  shell: az login --service-principal --username {{ servicePrincipalId }} --password {{ servicePrincipalKey }} --tenant {{ tenant_id }}
+  no_log: true
+
+- name: create service principal in local .azure folder - required by openshift installer
+  shell: echo '{"subscriptionId":"{{ subscription_id }}","clientId":"{{ servicePrincipalId }}","clientSecret":"{{ servicePrincipalKey }}","tenantId":"{{ tenant_id }}"}' > ~/.azure/osServicePrincipal.json
+  no_log: true
+
+- name: Create Storage account and maintain containers for bootstrap ign and RHCOS image   
+  shell: az deployment group create -g {{ ocp_resource_group }} --subscription {{ subscription_id }} \
+           --template-file "{{role_path}}/files/ocp_pv_storage_account_v2.json" \
+           --parameters location="{{ azure_region }}" \
+           --parameters storageAccountName="{{ storage_sa_v2 }}" \
+           --parameters pepSubnetId="{{ private_endpoints_subnet  }}" \
+           --parameters pepBlobName="pep-{{ storage_sa_v2 }}-blob" \
+           --parameters accountType="Standard_RAGRS" \
+           --parameters accessTier="Hot" \
+           --parameters minimumTlsVersion="TLS1_2" \
+           --parameters supportsHttpsTrafficOnly=true \
+           --parameters allowBlobPublicAccess=true \
+           --parameters allowSharedKeyAccess=true \
+           --parameters allowCrossTenantReplication=false \
+           --parameters defaultOAuth=false \
+           --parameters isContainerRestoreEnabled=false \
+           --parameters isBlobSoftDeleteEnabled=true \
+           --parameters blobSoftDeleteRetentionDays=7 \
+           --parameters isContainerSoftDeleteEnabled=true \
+           --parameters containerSoftDeleteRetentionDays=7 \
+           --parameters changeFeed=false \
+           --parameters isVersioningEnabled=false 
+
+- name: Get Storage Account Principal ID
+  shell: az storage account show \
+    --name {{ storage_sa_v2 }} --subscription {{ subscription_id }} \
+    --resource-group {{ ocp_resource_group }} \
+    --query identity.principalId -o tsv
+  register: sa_principal_id
+
+- name: Get Key Vault ID
+  shell: az keyvault show \
+    --resource-group {{ sa_pv_kv_rg }} --subscription {{ subscription_id }} \
+    --name {{ sa_encryption_kv_name }} \
+    --query 'id' --output tsv
+  register: sa_pv_kv_id
+
+- name: Assign Crypto User Role for KV to SA
+  shell: az role assignment create --assignee-object-id {{ sa_principal_id.stdout }} --assignee-principal-type ServicePrincipal --subscription {{ subscription_id }} \
+      --role "Key Vault Crypto Service Encryption User" \
+      --scope {{ sa_pv_kv_id.stdout }}
+
+- name: Wait for 60 seconds for Crypto User Role assignment
+  pause: seconds=60
+
+- name: Enable CMK Encryption in Storage Account
+  shell: az deployment group create -g {{ ocp_resource_group }} --subscription {{ subscription_id }} \
+          --template-file "{{role_path}}/files/ocp_pv_storage_account_v2_encryption.json" \
+          --parameters storageAccountName="{{ storage_sa_v2 }}" \
+          --parameters location="{{ azure_region }}" \
+          --parameters keyName="{{ sa_encryption_key_name }}" \
+          --parameters keyvaulturi="{{ sa_encryption_kv_uri }}" \
+          --parameters accountType="Standard_RAGRS" \
+          --parameters accessTier="Hot" \
+          --parameters minimumTlsVersion="TLS1_2" \
+          --parameters supportsHttpsTrafficOnly=true \
+          --parameters allowBlobPublicAccess=true \
+          --parameters allowSharedKeyAccess=true \
+          --parameters allowCrossTenantReplication=false \
+          --parameters defaultOAuth=false 
+
+- name: Get Output from the above deployment group
+  shell: az deployment group show \
+          --name "ocp_pv_storage_account_v2" --subscription {{ subscription_id }} \
+          --resource-group {{ ocp_resource_group }} \
+          --query properties.outputs.accountKey.value 
+  register: account_key
+
+- name: Wait for 400 seconds for private link to get created.
+  pause: seconds=400
+
+- name: Get VHD_URL
+  shell: curl -s https://raw.githubusercontent.com/openshift/installer/release-4.8/data/data/rhcos.json | jq -r .azure.url   
+  register: VHD_URL
+
+- name: Start Blob copy
+  shell: az storage blob copy start --account-name {{ storage_sa_v2 }} --account-key {{ account_key.stdout }} --destination-blob "rhcos.vhd" --destination-container vhd --source-uri {{ VHD_URL.stdout }} --subscription {{ subscription_id }}
+  register: message_failed
+
+- name: Wait for VHD upload to complete
+  shell: az storage blob show --container-name vhd --name "rhcos.vhd" --account-name {{ storage_sa_v2 }} --account-key {{ account_key.stdout }} --subscription {{ subscription_id }} -o tsv --query properties.copy.status 
+  register: task_result
+  until: task_result.stdout == "success"   
+  retries: 30
+  delay: 30
+
+- name: Upload bootstrap Ignition
+  shell: az storage blob upload --account-name {{ storage_sa_v2 }} --account-key {{ account_key.stdout }} -c "files" -f "{{ install_path }}/bootstrap.ign" -n "bootstrap.ign" --subscription {{ subscription_id }}
+
+- name: Wait for 30 seconds for bootstrap ignition upload to complete
+  pause: seconds=30

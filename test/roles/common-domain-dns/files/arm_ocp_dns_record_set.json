@@ -1,0 +1,52 @@
+{
+    "$schema" : "https://schema.management.azure.com/schemas/2015-01-01/deploymentTemplate.json#",
+    "contentVersion" : "1.0.0.0",
+    "parameters" : {
+      "privateDNSZoneName" : {
+        "type" : "string",
+        "metadata" : {
+          "description" : "Name of the private DNS zone"
+        }
+      },
+      "privateIPAddressApp" : {
+        "type" : "string",
+        "metadata" : {
+          "description" : "Private IP of APP front end listener"
+        }
+      }
+    },
+    "variables" : {
+      "location" : "[resourceGroup().location]"
+    },
+    "resources" : 
+    [
+        {
+            "apiVersion": "2018-09-01",
+            "type": "Microsoft.Network/privateDnsZones/A",
+            "name": "[concat(parameters('privateDNSZoneName'), '/*')]",
+            "location" : "[variables('location')]",
+            "properties": {
+              "ttl": 60,
+              "aRecords": [
+                {
+                  "ipv4Address": "[concat(parameters('privateIPAddressApp'), '')]"
+                }
+              ]
+            }
+        },
+        {
+            "apiVersion": "2018-09-01",
+            "type": "Microsoft.Network/privateDnsZones/A",
+            "name": "[concat(parameters('privateDNSZoneName'), '/*.apps')]",
+            "location" : "[variables('location')]",
+            "properties": {
+              "ttl": 60,
+              "aRecords": [
+                {
+                  "ipv4Address": "[concat(parameters('privateIPAddressApp'), '')]"
+                }
+              ]
+            }
+        }
+    ]
+}

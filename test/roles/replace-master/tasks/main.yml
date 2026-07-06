@@ -1,0 +1,66 @@
+- name: Login to SP
+  shell: az login --service-principal --username {{ servicePrincipalId }} --password {{ servicePrincipalKey }} --tenant {{ tenant_id }}
+  no_log: true
+
+- name: Get Pull secret from keyvault
+  shell: az keyvault secret show --name "pipeline-openshift-kubeconfig" --vault-name "{{ keyvault_name_secrets }}" --query "value"
+  register: kubeadmin_config
+  no_log: true
+
+- name: Create kubeconfig folder
+  shell: mkdir -p ~/.kube
+
+- name: create kubeconfig file
+  shell: echo "{{ kubeadmin_config.stdout }}" > ~/.kube/config
+  no_log: true
+
+- name: create kubeconfig file
+  shell: base64 -d ~/.kube/config > ~/.kube/kubeconfig
+  no_log: true
+
+- name: set {{ masterNode }} pattern as [{{ master_1_machine_pattern }}]
+  set_fact: 
+    master_machine_pattern: "{{ master_1_machine_pattern }}"
+    master_number: 1
+  when: masterNode == 'master_1'
+
+- name: set {{ masterNode }} pattern as [{{ master_2_machine_pattern }}]
+  set_fact: 
+    master_machine_pattern: "{{ master_2_machine_pattern }}"
+    master_number: 2
+  when: masterNode == 'master_2'
+
+- name: set {{ masterNode }} pattern as [{{ master_3_machine_pattern }}]
+  set_fact: 
+    master_machine_pattern: "{{ master_3_machine_pattern }}"
+    master_number: 3
+  when: masterNode == 'master_3'
+
+- name: setup policy definition - adding {{ masterNode }} to availability sets
+  shell: az deployment create --location {{ azure_region }} \
+        --template-file "{{ role_path }}/files/arm_ocp_availability_set_master.json"
+        --parameters allowedAvailabilitySets="/subscriptions/{{ subscription_id }}/resourcegroups/{{ ocp_resource_group }}/providers/microsoft.compute/availabilitysets/avail-{{ base_resource_name }}-1-ocp-masters"
+        --parameters master_pattern="{{ master_machine_pattern }}"
+
+- name: Wait for 60 seconds for policy definitation to be created
+  pause: seconds=60
+
+- name: setup policy assignment - adding {{ masterNode }} to availability sets
+  shell: az deployment create --location {{ azure_region }} \
+          --template-file "{{ role_path }}/files/arm_ocp_assignment_policy.json" \
+          --parameters "{{ role_path }}/files/arm_ocp_assignment_policy_parameters_master.json"
+
+- name: Change Image Registry configs to use existing storage account and container
+  shell: oc patch configs.imageregistry.operator.openshift.io/cluster --type merge --patch '{"spec":{"storage":{"azure":{"accountName":"{{ storage_sa }}", "container":"imageregistry"}}}}' --kubeconfig ~/.kube/kubeconfig
+
+- name: Deploy {{ masterNode }}
+  # Configure the template module to use dynamic values from the loop
+  template:
+    src: '{{ item.src }}'
+    dest: '{{ item.dest }}'
+  # Each item has a 'src' and a 'dest'
+  loop:
+    - { src: 'templates/master-machine.yaml', dest: '{{role_path}}/files/master-machine.yaml' }
+
+- name: Apply {{ masterNode }}
+  shell: oc apply -f {{role_path}}/files/master-machine.yaml --kubeconfig ~/.kube/kubeconfig

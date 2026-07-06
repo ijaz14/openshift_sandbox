@@ -1,0 +1,69 @@
+{
+    "$schema": "https://schema.management.azure.com/schemas/2018-05-01/subscriptionDeploymentTemplate.json#",
+    "contentVersion": "1.0.0.0",
+    "variables": {
+      "policyName": "add-openshift-master-to-availability-sets",
+      "policyDisplayName": "Policy adds master to availability set",
+      "policyDescription": "Policy adds master to availability set"
+    },
+    "parameters": {
+      "allowedAvailabilitySets": {
+        "type": "String",
+        "metadata": {
+          "displayName": "Availability sets",
+          "description": "The list of availability sets",
+          "strongType": "Microsoft.Compute/availabilitySets"
+        }
+      },
+      "master_pattern": {
+        "type": "String",
+        "metadata": {
+          "displayName": "Master machine pattern",
+          "description": "The pattern for worker machine"
+        }
+      }
+    },
+    "resources": [
+      {
+        "type": "Microsoft.Authorization/policyDefinitions",
+        "name": "[variables('policyName')]",
+        "apiVersion": "2019-09-01",
+        "properties": {
+          "displayName": "[variables('policyDisplayName')]",
+          "policyType": "Custom",
+          "description": "[variables('policyDescription')]",
+          "metadata": {
+            "category": "General"
+          },
+          "mode": "All",
+          "policyRule": {
+            "if": {
+              "allOf": [
+                {
+                  "field": "type",
+                  "equals": "Microsoft.Compute/virtualMachines"
+                },
+                {
+                  "field": "name",
+                  "like": "[parameters('master_pattern')]"
+                },
+                {
+                  "field": "Microsoft.Compute/virtualMachines/availabilitySet.id",
+                  "notEquals": "[parameters('allowedAvailabilitySets')]"
+                }
+              ]
+            },
+            "then": {
+              "effect": "append",
+              "details": [
+                {
+                  "field": "Microsoft.Compute/virtualMachines/availabilitySet.id",
+                  "value": "[parameters('allowedAvailabilitySets')]"
+                }
+              ]
+            }
+          }
+        }
+      }
+    ]
+  }

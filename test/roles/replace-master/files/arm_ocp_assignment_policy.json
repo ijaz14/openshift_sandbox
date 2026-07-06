@@ -1,0 +1,28 @@
+{
+    "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+    "contentVersion": "1.0.0.0",
+    "parameters": {
+      "policyAssignmentName": {
+        "type": "string",
+        "metadata": {
+          "description": "Specifies the name of the policy assignment."
+        }
+      },
+      "policyDefinitionName": {
+        "type": "string",
+        "metadata": {
+          "description": "Specifies the name of the policy definition."
+        }
+      }
+    },
+    "resources": [
+      {
+        "type": "Microsoft.Authorization/policyAssignments",
+        "name": "[parameters('policyAssignmentName')]",
+        "apiVersion": "2019-09-01",
+        "properties": {
+          "policyDefinitionId": "[concat(subscription().id, '/providers/Microsoft.Authorization/policyDefinitions/', parameters('policyDefinitionName'))]"
+        }
+      }
+    ]
+  }

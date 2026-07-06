@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: group-sync
+  annotations:
+    openshift.io/display-name: ""
+    openshift.io/description: Run group sync workloads
+    node-role.kubernetes.io/worker: ''
+    openshift.io/node-selector: group=services
+    scheduler.alpha.kubernetes.io/defaultTolerations: >-
+      [{"operator": "Equal", "effect": "NoSchedule", "key":"group", "value":"services"}]
+  labels:
+    digitalhealth.gov.au/environment: npd
+    digitalhealth.gov.au/security-zone: private 
+    digitalhealth.gov.au/location: australia-central-dc1
+    digitalhealth.gov.au/project: group-sync

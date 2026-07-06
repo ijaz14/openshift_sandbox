@@ -1,0 +1,50 @@
+- name: Login to SP
+  shell: az login --service-principal --username {{ servicePrincipalId }} --password {{ servicePrincipalKey }} --tenant {{ tenant_id }}
+  no_log: true
+
+- name: create service principal in local .azure folder - required by openshift installer
+  shell: echo '{"subscriptionId":"{{ subscription_id }}","clientId":"{{ servicePrincipalId }}","clientSecret":"{{ servicePrincipalKey }}","tenantId":"{{ tenant_id }}"}' > ~/.azure/osServicePrincipal.json
+  no_log: true
+
+- name: Get Pull secret from keyvault
+  shell: az keyvault secret show --name "pipeline-openshift-kubeadmin" --vault-name "{{ keyvault_name_secrets }}" --query "value"
+  register: kubeadmin_password
+
+- name: Login to Openshift cluster
+  shell: oc login --insecure-skip-tls-verify=true https://api.{{ private_dns }}:6443/ -u kubeadmin -p {{ kubeadmin_password.stdout }}
+  no_log: true
+
+- name: Get AAD Auth Secret from keyvault
+  shell: az keyvault secret show --name "platform-openshift-aad-auth" --vault-name "{{ keyvault_name_secrets }}" --query "value"
+  register: aad_auth_secret
+
+- name: Get AAD Auth Clientid from keyvault
+  shell: az keyvault secret show --name "platform-openshift-aad-auth-clientid" --vault-name "{{ keyvault_name_secrets }}" --query "value"
+  register: aad_auth_clientid
+
+- name: Get Client Secret to Azure AD
+  shell: oc create secret generic openid-client-secret-azuread \
+         --namespace openshift-config \
+         --from-literal=clientSecret={{ aad_auth_secret.stdout }}
+  ignore_errors: yes
+  no_log: True
+
+- name: Copy aad auth to config folder and populate configurations
+  # Configure the template module to use dynamic values from the loop
+  template:
+    src: '{{ item.src }}'
+    dest: '{{ item.dest }}'
+  # Each item has a 'src' and a 'dest'
+  loop:
+    - { src: 'templates/aad_auth.yml', dest: '{{role_path}}/files/aad_auth.yml' }
+
+- name: apply oc resource
+  shell: oc apply -f {{role_path}}/files/aad_auth.yml
+
+- name: create group sync namespace
+  shell: oc apply -f {{role_path}}/files/group_sync_ns.yml
+
+- name: Create Group sync secret
+  shell: oc create secret generic azure-group-sync --from-literal=AZURE_SUBSCRIPTION_ID={{ subscription_id }} --from-literal=AZURE_TENANT_ID={{ tenant_id }} --from-literal=AZURE_CLIENT_ID={{ aad_auth_clientid.stdout }} --from-literal=AZURE_CLIENT_SECRET={{ aad_auth_secret.stdout }} --namespace group-sync
+  ignore_errors: yes
+  no_log: True
