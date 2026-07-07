@@ -3,6 +3,7 @@
   connection: local
   become: true
   roles:
+    - role: bootstrap
     - role: initialise
     - role: storage-account-v2
     - role: managed-identity

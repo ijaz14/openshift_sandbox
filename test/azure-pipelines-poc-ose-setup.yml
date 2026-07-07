@@ -1,0 +1,65 @@
+name: poc-openshift-deployment
+
+trigger: none
+
+stages:
+  - stage: PocInfraBootstrap
+    displayName: POC Infrastructure Bootstrap
+    pool: pool-adha-hgw-npd-dc1-01-devops-agents
+    jobs:
+      - job: RunCLICommands
+        timeoutInMinutes: 120
+        steps:
+          - task: AzureCLI@2
+            displayName: Bootstrap Azure resource group, Key Vault, VNet and subnets
+            name: bootstrap_poc_infra
+            inputs:
+              azureSubscription: 'sc-npd-devops-azure-hgw-infra'
+              addSpnToEnvironment: true
+              scriptType: 'bash'
+              scriptLocation: 'scriptPath'
+              scriptPath: 'scripts/deploy-poc-azure-devops.sh'
+              arguments: >-
+                --subscription-id $(AZURE_SUBSCRIPTION_ID)
+            env:
+              AZURE_SUBSCRIPTION_ID: $(AZURE_SUBSCRIPTION_ID)
+              AZURE_TENANT_ID: $(AZURE_TENANT_ID)
+              AZURE_CLIENT_ID: $(AZURE_CLIENT_ID)
+              AZURE_CLIENT_SECRET: $(AZURE_CLIENT_SECRET)
+              OCP_RESOURCE_GROUP: openshift-cluster-lab-54mld-rg
+              KEYVAULT_NAME: kvadhahgwlabdc101cmk
+              VNET_RG: ocplab-network-rg
+              VNET_NAME: ocplab-network-vnet
+              MASTER_SUBNET: ocplab-network-master-subnet
+              WORKER_SUBNET: ocplab-network-worker-subnet
+              NETWORK_CIDR: 10.16.0.0/16
+              MASTER_SUBNET_CIDR: 10.16.0.0/24
+              WORKER_SUBNET_CIDR: 10.16.1.0/24
+
+  - stage: PocArgoCdSetup
+    displayName: POC ArgoCD and GitOps Setup
+    dependsOn: PocInfraBootstrap
+    pool: pool-adha-hgw-npd-dc1-01-devops-agents
+    jobs:
+      - job: RunCLICommands
+        timeoutInMinutes: 120
+        steps:
+          - task: AzureCLI@2
+            displayName: Install ArgoCD and OpenShift GitOps
+            name: setup_poc_argocd
+            inputs:
+              azureSubscription: 'sc-npd-devops-azure-hgw-infra'
+              addSpnToEnvironment: true
+              scriptType: 'bash'
+              scriptLocation: 'scriptPath'
+              scriptPath: 'scripts/install-gitops-azure-devops.sh'
+              arguments: >-
+                --subscription-id $(AZURE_SUBSCRIPTION_ID)
+            env:
+              AZURE_SUBSCRIPTION_ID: $(AZURE_SUBSCRIPTION_ID)
+              AZURE_TENANT_ID: $(AZURE_TENANT_ID)
+              AZURE_CLIENT_ID: $(AZURE_CLIENT_ID)
+              AZURE_CLIENT_SECRET: $(AZURE_CLIENT_SECRET)
+              OCP_RESOURCE_GROUP: openshift-cluster-lab-54mld-rg
+              KEYVAULT_NAME: kvadhahgwlabdc101cmk
+              PRIVATE_DNS: adha-hgw-lab-dc1.delhealthlab.com

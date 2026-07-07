@@ -1,0 +1,42 @@
+---
+- name: Ensure OpenShift resource group exists
+  shell: |
+    if ! az group show --name "{{ ocp_resource_group }}" --subscription "{{ subscription_id }}" --query id -o tsv >/dev/null 2>&1; then
+      az group create --name "{{ ocp_resource_group }}" --location "{{ azure_region }}" --subscription "{{ subscription_id }}" >/dev/null
+    fi
+  changed_when: false
+
+- name: Ensure Key Vault exists
+  shell: |
+    if ! az keyvault show --name "{{ keyvault_name }}" --resource-group "{{ ocp_resource_group }}" --subscription "{{ subscription_id }}" >/dev/null 2>&1; then
+      az keyvault create --name "{{ keyvault_name }}" --resource-group "{{ ocp_resource_group }}" --location "{{ azure_region }}" --subscription "{{ subscription_id }}" --enable-rbac-authorization false >/dev/null
+    fi
+  changed_when: false
+
+- name: Ensure network resource group exists
+  shell: |
+    if ! az group show --name "{{ vnet_rg }}" --subscription "{{ subscription_id }}" --query id -o tsv >/dev/null 2>&1; then
+      az group create --name "{{ vnet_rg }}" --location "{{ azure_region }}" --subscription "{{ subscription_id }}" >/dev/null
+    fi
+  changed_when: false
+
+- name: Ensure virtual network exists
+  shell: |
+    if ! az network vnet show --resource-group "{{ vnet_rg }}" --name "{{ vnet_name }}" --subscription "{{ subscription_id }}" >/dev/null 2>&1; then
+      az network vnet create --resource-group "{{ vnet_rg }}" --name "{{ vnet_name }}" --address-prefixes "{{ network_cidr }}" --subscription "{{ subscription_id }}" >/dev/null
+    fi
+  changed_when: false
+
+- name: Ensure master subnet exists
+  shell: |
+    if ! az network vnet subnet show --resource-group "{{ vnet_rg }}" --vnet-name "{{ vnet_name }}" --name "{{ master_subnet }}" --subscription "{{ subscription_id }}" >/dev/null 2>&1; then
+      az network vnet subnet create --resource-group "{{ vnet_rg }}" --vnet-name "{{ vnet_name }}" --name "{{ master_subnet }}" --address-prefixes "{{ master_subnet_cidr }}" --subscription "{{ subscription_id }}" >/dev/null
+    fi
+  changed_when: false
+
+- name: Ensure worker subnet exists
+  shell: |
+    if ! az network vnet subnet show --resource-group "{{ vnet_rg }}" --vnet-name "{{ vnet_name }}" --name "{{ worker_subnet }}" --subscription "{{ subscription_id }}" >/dev/null 2>&1; then
+      az network vnet subnet create --resource-group "{{ vnet_rg }}" --vnet-name "{{ vnet_name }}" --name "{{ worker_subnet }}" --address-prefixes "{{ worker_subnet_cidr }}" --subscription "{{ subscription_id }}" >/dev/null
+    fi
+  changed_when: false

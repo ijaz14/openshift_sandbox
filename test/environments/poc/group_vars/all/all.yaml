@@ -27,9 +27,13 @@ workersubnet_id: "/subscriptions/46d8c121-21fd-491d-991a-4c3537c77dbe/resourceGr
 # Network configurations
 vnet_rg: ocplab-network-rg
 vnet_name: ocplab-network-vnet
-cluster_network_cidr: 12.126.0.0/14
+cluster_cidr: 12.126.0.0/14
+cluster_network_cidr: "{{ cluster_cidr }}"
 machine_network_cidr: 10.16.0.0/16
+network_cidr: 10.16.0.0/16
 service_network: 172.60.0.0/16
+master_subnet_cidr: 10.16.0.0/24
+worker_subnet_cidr: 10.16.1.0/24
 
 # Storage configuration
 storage_sa: adhahgwlabdc1straccnt
@@ -39,6 +43,7 @@ master_subnet: ocplab-network-master-subnet
 master_compute_type: Standard_D8s_v3
 master_hyperthreading: Enabled
 master_replicas: 3
+azure_repo_username: adha-platform-ocp-gitops
 
 # Worker VM Disk configurations
 worker_subnet: ocplab-network-worker-subnet

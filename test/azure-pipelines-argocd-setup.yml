@@ -17,8 +17,16 @@ stages:
           azureSubscription: 'sc-npd-devops-azure-hgw-infra'
           addSpnToEnvironment: true
           scriptType: 'bash'
-          scriptLocation: 'inlineScript'
-          inlineScript: 'ansible-playbook -i ./environments/npd-dc1 install-argocd.yml -e "servicePrincipalId=$servicePrincipalId servicePrincipalKey=$servicePrincipalKey"'
+          scriptLocation: 'scriptPath'
+          scriptPath: 'scripts/install-gitops-azure-devops.sh'
+        env:
+          AZURE_SUBSCRIPTION_ID: $(AZURE_SUBSCRIPTION_ID)
+          AZURE_TENANT_ID: $(AZURE_TENANT_ID)
+          AZURE_CLIENT_ID: $(AZURE_CLIENT_ID)
+          AZURE_CLIENT_SECRET: $(AZURE_CLIENT_SECRET)
+          OCP_RESOURCE_GROUP: openshift-cluster-lab-54mld-rg
+          KEYVAULT_NAME: kvadhahgwlabdc101cmk
+          PRIVATE_DNS: adha-hgw-lab-dc1.delhealthlab.com'
   - stage: NpdDC2Openshift
     displayName: NPD DC2 Australia Central Openshift
     pool: pool-adha-hgw-npd-dc2-01-devops-agents
@@ -33,8 +41,16 @@ stages:
           azureSubscription: 'sc-npd-devops-azure-hgw-infra'
           addSpnToEnvironment: true
           scriptType: 'bash'
-          scriptLocation: 'inlineScript'
-          inlineScript: 'ansible-playbook -i ./environments/npd-dc2 install-argocd.yml -e "servicePrincipalId=$servicePrincipalId servicePrincipalKey=$servicePrincipalKey"'
+          scriptLocation: 'scriptPath'
+          scriptPath: 'scripts/install-gitops-azure-devops.sh'
+        env:
+          AZURE_SUBSCRIPTION_ID: $(AZURE_SUBSCRIPTION_ID)
+          AZURE_TENANT_ID: $(AZURE_TENANT_ID)
+          AZURE_CLIENT_ID: $(AZURE_CLIENT_ID)
+          AZURE_CLIENT_SECRET: $(AZURE_CLIENT_SECRET)
+          OCP_RESOURCE_GROUP: openshift-cluster-lab-54mld-rg
+          KEYVAULT_NAME: kvadhahgwlabdc101cmk
+          PRIVATE_DNS: adha-hgw-lab-dc1.delhealthlab.com'
   - stage: PrdOpenshiftDC1
     displayName: PROD DC1 Australia Central Openshift
     pool: pool-adha-hgw-prd-dc1-01-devops-agents
@@ -49,8 +65,16 @@ stages:
           azureSubscription: 'sc-prd-devops-azure-hgw-infra'
           addSpnToEnvironment: true
           scriptType: 'bash'
-          scriptLocation: 'inlineScript'
-          inlineScript: 'ansible-playbook -i ./environments/prd-dc1 install-argocd.yml -e "servicePrincipalId=$servicePrincipalId servicePrincipalKey=$servicePrincipalKey"'
+          scriptLocation: 'scriptPath'
+          scriptPath: 'scripts/install-gitops-azure-devops.sh'
+        env:
+          AZURE_SUBSCRIPTION_ID: $(AZURE_SUBSCRIPTION_ID)
+          AZURE_TENANT_ID: $(AZURE_TENANT_ID)
+          AZURE_CLIENT_ID: $(AZURE_CLIENT_ID)
+          AZURE_CLIENT_SECRET: $(AZURE_CLIENT_SECRET)
+          OCP_RESOURCE_GROUP: openshift-cluster-lab-54mld-rg
+          KEYVAULT_NAME: kvadhahgwlabdc101cmk
+          PRIVATE_DNS: adha-hgw-lab-dc1.delhealthlab.com'
   - stage: PrdOpenshiftDC2
     displayName: PROD DC2 Australia Central Openshift
     pool: pool-adha-hgw-prd-dc2-01-devops-agents
@@ -65,5 +89,13 @@ stages:
           azureSubscription: 'sc-prd-devops-azure-hgw-infra'
           addSpnToEnvironment: true
           scriptType: 'bash'
-          scriptLocation: 'inlineScript'
-          inlineScript: 'ansible-playbook -i ./environments/prd-dc2 install-argocd.yml -e "servicePrincipalId=$servicePrincipalId servicePrincipalKey=$servicePrincipalKey"'
+          scriptLocation: 'scriptPath'
+          scriptPath: 'scripts/install-gitops-azure-devops.sh'
+        env:
+          AZURE_SUBSCRIPTION_ID: $(AZURE_SUBSCRIPTION_ID)
+          AZURE_TENANT_ID: $(AZURE_TENANT_ID)
+          AZURE_CLIENT_ID: $(AZURE_CLIENT_ID)
+          AZURE_CLIENT_SECRET: $(AZURE_CLIENT_SECRET)
+          OCP_RESOURCE_GROUP: openshift-cluster-lab-54mld-rg
+          KEYVAULT_NAME: kvadhahgwlabdc101cmk
+          PRIVATE_DNS: adha-hgw-lab-dc1.delhealthlab.com'
